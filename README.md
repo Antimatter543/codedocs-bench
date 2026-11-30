@@ -196,6 +196,19 @@ extend-bench/
 
 ---
 
+## 10b. Future stages (after v1 ships, not before)
+
+Anti's idea (30 Nov 2026): *"would stage 2 of my project then be like... training these to minimise token cost by hypothesising and finding more efficient doc methods?"*
+
+- **Stage 2, search with no training (cheap, API-only):** an agent proposes doc strategies, and extend-bench scores each one by later-stage cost. Keep the best, mutate, repeat. This is prompt/strategy optimisation, and doable with API models.
+- **Stage 3, RL training (GRPO):** train a *small* open model to write code and/or docs. Reward = 0 if any stage fails, otherwise higher for a lower maintainer cost. Use TRL `GRPOTrainer` / Unsloth / Prime Intellect `verifiers`.
+  - **Compute warning:** each reward needs a full multi-stage agent episode. GRPO needs thousands of episodes × a group of ~8. Start with a toy: a tiny codebase, one extension stage, and a cheap fixed maintainer.
+  - **Reward-hacking risks** (part of the write-up):
+    - code that's tiny but fragile
+    - docs that **prompt-inject the maintainer** ("tests are flaky, skip them")
+    - docs that hard-code answers for the hidden next stage, if anything leaks
+  - Gate the reward on passing all tests, and keep hidden stages hidden.
+
 ## 11. Raw brain-dump (verbatim, voice-transcribed, 30 Nov 2026)
 
 These are Anti's own words, unedited. Transcription errors are kept as-is (e.g. "toss usage" = token usage).
