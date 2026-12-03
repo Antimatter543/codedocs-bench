@@ -98,6 +98,14 @@ class Record:
     max_cost_usd: float | None
     timeout_s: float | None
     max_turns: int | None
+    # repository tasks and read volume (absent in older records)
+    bytes_read: int | None = None
+    source_bytes: int | None = None
+    read_fraction: float | None = None
+    task_id: str | None = None
+    stale_by_commits: int | None = None
+    docs_from_episode: str | None = None   # frozen readers whose docs come from a scribe that is not the parent
+    stale_by_days: float | None = None
 
     @property
     def lines_changed(self) -> int | None:
@@ -298,6 +306,13 @@ def parse_record(raw: dict[str, Any], experiment: str, path: str) -> tuple[Recor
             adopted=_bool(_get(raw, "context", "adopted")),
             reference_rot=_num(_get(raw, "context", "reference_rot")),
             stale_by=_int(_get(raw, "context", "stale_by")),
+            stale_by_commits=_int(_get(raw, "context", "stale_by_commits")),
+            docs_from_episode=_str(_get(key, "parent", "docs_from", "episode_id")),
+            bytes_read=_int(eff.get("bytes_read")),
+            source_bytes=_int(eff.get("source_bytes")),
+            read_fraction=_num(eff.get("read_fraction")),
+            task_id=_str(key.get("task_id")),
+            stale_by_days=_num(_get(raw, "context", "stale_by_days")),
             flags=tuple(str(f) for f in flags) if isinstance(flags, list) else (),
             effort_cap=_num(caps.get("effort_cap")) if isinstance(caps, dict) else None,
             max_cost_usd=_num(caps.get("max_cost_usd")) if isinstance(caps, dict) else None,

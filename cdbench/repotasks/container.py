@@ -28,6 +28,7 @@ from ..agents.base import ABORT, Aborted
 from . import RepoTaskError
 
 LABEL = "cdbench"
+DEFAULT_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 
 @dataclass
@@ -144,6 +145,7 @@ class DockerBox(Box):
 
     def __init__(self, image: str, *, role: str, repo_path: str = "/testbed", network: bool = False,
                  user: str | None = None, mounts: list[tuple[str, str]] | None = None,
+                 volumes: list[tuple[str, str]] | None = None, path_prefix: str | None = None,
                  env: dict[str, str] | None = None, lifetime_s: float = 7200, memory: str = "8g",
                  name: str | None = None):
         self.image = image
@@ -152,6 +154,8 @@ class DockerBox(Box):
         self.network = network
         self.user = user
         self.mounts = mounts or []
+        self.volumes = volumes or []         # (named volume, path): mounted read-only
+        self.path_prefix = path_prefix       # put first on PATH, also for login shells (env.env_path_prefix)
         self.env = env or {}
         self.lifetime_s = int(lifetime_s)
         self.memory = memory
@@ -167,8 +171,12 @@ class DockerBox(Box):
             argv += ["--user", self.user]
         for host, inside in self.mounts:
             argv += ["-v", f"{host}:{inside}:rw"]
+        for volume, inside in self.volumes:
+            argv += ["--mount", f"type=volume,src={volume},dst={inside},readonly"]
         for key, value in self.env.items():
             argv += ["-e", f"{key}={value}"]
+        if self.path_prefix:
+            argv += ["-e", f"PATH={self.path_prefix}:{DEFAULT_PATH}"]
         return argv + ["--entrypoint", "sleep", self.image, str(self.lifetime_s)]
 
     def start(self) -> "DockerBox":
@@ -177,6 +185,13 @@ class DockerBox(Box):
         if proc.returncode != 0:
             raise RepoTaskError(f"could not start a container from {self.image}: "
                                 f"{proc.stderr.decode(errors='replace').strip()[-500:]}")
+        if self.path_prefix:   # `bash -lc` resets PATH from /etc/profile, which then reads /etc/profile.d
+            script = f'export PATH="{self.path_prefix}:$PATH"\n'
+            prof = subprocess.run(["docker", "exec", "-i", "-u", "0", self.name, "sh", "-c",
+                                   "cat > /etc/profile.d/00-cdbench-path.sh"], input=script.encode(),
+                                  capture_output=True, timeout=60)
+            if prof.returncode != 0:
+                raise RepoTaskError(f"could not set PATH in {self.name}: {prof.stderr.decode(errors='replace')[-300:]}")
         return self
 
     def exec(self, command: str, *, timeout: float, workdir: str | None = None) -> ExecResult:

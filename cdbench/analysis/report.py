@@ -33,6 +33,7 @@ class Analysis:
     context: list[score.SchemeResult]
     kinds: dict[tuple[str, int], str]
     warnings: list[str] = field(default_factory=list)
+    size: score.SizeAxis | None = None
 
     @property
     def n_admitted(self) -> int:
@@ -67,7 +68,8 @@ def analyse_records(lr: LoadResult, inputs: list[str], st: Settings, ladders: Se
     gaps = score.solo_probe_gap(lr.records, pen, cal, st)
     grow, gw = score.growth(lr.records, pen, st)
     ctx, cn = score.context_track(lr.records, pen, st)
-    return Analysis(inputs, st, lr, pen, cal, cands, gaps, grow, ctx, kinds, warnings + gw + cn)
+    size = score.size_axis(lr.records, pen, st)
+    return Analysis(inputs, st, lr, pen, cal, cands, gaps, grow, ctx, kinds, warnings + gw + cn, size)
 
 
 # ------------------------------------------------------------------------------------------- JSON
@@ -119,6 +121,7 @@ def to_json(a: Analysis) -> dict[str, Any]:
         "solo_probe_gap": jsonable(a.gaps),
         "growth": jsonable(a.growth),
         "context": jsonable(a.context),
+        "size_axis": jsonable(a.size),
         "stage_kinds": jsonable(a.kinds),
     }
 
@@ -215,7 +218,43 @@ def render_markdown(a: Analysis) -> str:
     _gap_md(a, L)
     _growth_md(a, L)
     _context_md(a, L)
+    _size_md(a, L)
     return "\n".join(L).rstrip() + "\n"
+
+
+def _pct(e: Estimate | None) -> str:
+    if e is None or e.point is None:
+        return "-"
+    if e.has_interval:
+        return f"{e.point * 100:.2f}% [{e.lo * 100:.2f}, {e.hi * 100:.2f}]"
+    return f"{e.point * 100:.2f}%"
+
+
+def _size_md(a: Analysis, L: list[str]) -> None:
+    s = a.size
+    if s is None:
+        return
+    L += ["## 6. Repository size", ""]
+    L += _about(
+        "frozen probes on real repositories (`<source>:<repository>` ladders). Saving: the probe's penalised "
+        "effort with the scheme divided by without (`none`), paired by seed within each task, tasks weighted "
+        "equally; below 1 the scheme saves effort. Read fraction: bytes of the repository's own source files the "
+        "agent read (each line once), over all its source bytes (docs/REPOTASKS.md says what counts as a read).",
+        "run-to-run variation; resamples seeds within tasks. Stale: commits and days between the commit the "
+        "docs were written at and the task's base commit.",
+        "harness errors and integrity-flagged records, as everywhere in this report.")
+    L += [f"**{s.statement}**", ""]
+    rows = []
+    for p in s.points:
+        v = p.vs_none
+        rows.append([p.ladder.split(":", 1)[1], f"{p.loc:,}" if p.loc else "-", p.scheme, str(p.n_tasks),
+                     _x(v.ratio) if v else ("baseline" if p.scheme == "none" else "no pairs"),
+                     _n(v.ratio) if v else "-", _pct(p.read_fraction),
+                     fmt_est(p.files_read, 0) if p.files_read else "-",
+                     "-" if p.stale_by_commits is None else f"{p.stale_by_commits:g} / {p.stale_by_days or 0:g} d"])
+    L += _table(["Repository", "Lines", "Scheme", "Tasks", "Effort vs none", "Pairs", "Read fraction (median)",
+                 "Files read (median)", "Stale (commits / days)"], rows)
+    L.append("")
 
 
 def _calibration_md(a: Analysis, L: list[str]) -> None:
@@ -525,6 +564,59 @@ def write_charts(a: Analysis, out: Path) -> tuple[list[str], str | None]:
         ax.set_ylabel("XI")
         ax.set_title(f"Extensibility index on admitted stages ({int(a.settings.conf * 100)}% intervals)")
         save(fig, "xi.png")
+
+    size_pts = a.size.points if a.size else []
+    with_ratio = [p for p in size_pts if p.vs_none and p.vs_none.ratio.point is not None and p.loc]
+    if with_ratio:
+        fig, ax = plt.subplots(figsize=(5.5, 3.4))
+        schemes = sorted({p.scheme for p in with_ratio})
+        for i, scheme in enumerate(schemes):
+            pts = sorted((p for p in with_ratio if p.scheme == scheme), key=lambda p: p.loc)
+            for p in pts:
+                e = p.vs_none.ratio
+                if e.has_interval and math.isfinite(e.lo) and math.isfinite(e.hi):
+                    ax.errorbar([p.loc], [e.point], yerr=err(e), fmt="o", color=PALETTE[i % len(PALETTE)],
+                                capsize=3, lw=1.5, ms=6)
+                else:
+                    ax.plot([p.loc], [e.point], "o", color=PALETTE[i % len(PALETTE)], ms=6)
+                ax.annotate(f"n={e.n}", (p.loc, e.point), textcoords="offset points", xytext=(5, 4), fontsize=6)
+            ax.plot([p.loc for p in pts], [p.vs_none.ratio.point for p in pts], "-", color=PALETTE[i % len(PALETTE)],
+                    lw=1, label=scheme)
+        ax.set_xscale("log")
+        ax.set_yscale("log")
+        log_axis(ax.yaxis)
+        ax.axhline(1.0, color="#191919", lw=1)
+        ax.set_xlabel("repository size (lines of code at the task's base)")
+        ax.set_ylabel("probe effort: scheme / none")
+        title = "Scheme saving against repository size"
+        if a.size and not a.size.trend_readable:
+            title += f" ({a.size.n_repositories} repos: no trend readable)"
+        ax.set_title(title)
+        ax.legend(frameon=False, fontsize=7)
+        save(fig, "size_saving.png")
+    with_rf = [p for p in size_pts if p.read_fraction and p.read_fraction.point is not None and p.loc]
+    if with_rf:
+        fig, ax = plt.subplots(figsize=(5.5, 3.4))
+        schemes = sorted({p.scheme for p in with_rf}, key=lambda s: (s != "none", s))
+        for i, scheme in enumerate(schemes):
+            pts = sorted((p for p in with_rf if p.scheme == scheme), key=lambda p: p.loc)
+            for p in pts:
+                e = p.read_fraction
+                if e.has_interval:
+                    ax.errorbar([p.loc], [e.point], yerr=err(e), fmt="o", color=PALETTE[i % len(PALETTE)],
+                                capsize=3, lw=1.5, ms=5)
+                else:
+                    ax.plot([p.loc], [e.point], "o", color=PALETTE[i % len(PALETTE)], ms=5)
+            ax.plot([p.loc for p in pts], [p.read_fraction.point for p in pts], "-", lw=1,
+                    color=PALETTE[i % len(PALETTE)], label=scheme)
+        ax.set_xscale("log")
+        ax.set_yscale("log")
+        ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v * 100:g}%"))
+        ax.set_xlabel("repository size (lines of code at the task's base)")
+        ax.set_ylabel("read fraction (median per probe)")
+        ax.set_title("How much of the code was read, by scheme")
+        ax.legend(frameon=False, fontsize=7)
+        save(fig, "size_read_fraction.png")
 
     sch = [r for r in a.context if r.vs_none and r.vs_none.ratio.point is not None]
     if sch:

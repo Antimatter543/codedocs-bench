@@ -103,9 +103,10 @@ def run_task_tests(box: Box, task: RepoTask, patch: str | None, *, timeout: floa
 BoxFactory = Callable[[], Box]
 
 
-def docker_box_factory(env_tag: str, repo_path: str, role: str = "grade") -> BoxFactory:
+def docker_box_factory(env_tag: str, repo_path: str, role: str = "grade", path_prefix: str | None = None) -> BoxFactory:
     def make() -> Box:
-        return DockerBox(env_tag, role=role, repo_path=repo_path, network=False, lifetime_s=TEST_TIMEOUT_S * 4).start()
+        return DockerBox(env_tag, role=role, repo_path=repo_path, network=False, lifetime_s=TEST_TIMEOUT_S * 4,
+                         path_prefix=path_prefix).start()
     return make
 
 

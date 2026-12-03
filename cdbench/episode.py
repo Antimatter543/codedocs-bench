@@ -347,9 +347,13 @@ def _run_body(spec: EpisodeSpec, rc: RunContext, record: dict, ws_root: Path, st
     try:
         if is_repo and spec.agent.adapter != "noop":
             from .repotasks.workspace import RepoWorkspace
-            container = RepoWorkspace(ladder.env.tag, ladder.task(k).repo_path, ws, ws_root / "bin",
+            from .repotasks.env import env_artifacts, env_path_prefix
+            repo_path = ladder.task(k).repo_path
+            container = RepoWorkspace(ladder.env.tag, repo_path, ws, ws_root / "bin",
                                       lifetime_s=caps.timeout_s + 300,
-                                      name=f"cdb-workspace-{eid}-{uuid.uuid4().hex[:6]}")
+                                      name=f"cdb-workspace-{eid}-{uuid.uuid4().hex[:6]}",
+                                      artifacts=env_artifacts(ladder.env, repo_path),
+                                      path_prefix=env_path_prefix(ladder.env, repo_path))
             container.start()
             context.path_prepend = (str(ws_root / "bin"),)
             context.container = container

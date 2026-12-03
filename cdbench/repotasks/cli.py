@@ -118,6 +118,7 @@ def cmd_pull(args) -> int:
 
 def cmd_validate(args) -> int:
     from .env import require_env
+    from .env import env_path_prefix
     from .validate import docker_box_factory, validate_many
 
     source = get_source(args.source)
@@ -136,7 +137,8 @@ def cmd_validate(args) -> int:
         mine = [t for t in tasks if t.repository == repo]
         print(f"{repo}: validating {len(mine)} tasks in {env.tag} (gold twice, no patch once; jobs {args.jobs})")
         results = validate_many(mine, source.revision, env.image_id,
-                                docker_box_factory(env.tag, mine[0].repo_path), jobs=args.jobs, force=args.force)
+                                docker_box_factory(env.tag, mine[0].repo_path,
+                                                   path_prefix=env_path_prefix(env, mine[0].repo_path)), jobs=args.jobs, force=args.force)
         for v in results:
             print(f"  {'valid  ' if v.valid else 'INVALID'} {v.task_id}  must_keep {len(v.must_keep)}  "
                   f"{'; '.join(v.reasons)}")

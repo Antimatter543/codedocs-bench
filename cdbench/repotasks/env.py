@@ -29,7 +29,7 @@ from pathlib import Path
 
 from ..util import atomic_write_json, utc_now
 from . import RepoTask, RepoTaskError, cache_root
-from .container import DockerBox, image_info, pull
+from .container import DockerBox, docker, image_info, pull
 
 PIP_EXTRA_INDEX = "https://download.pytorch.org/whl/cpu"
 SETUP_TIMEOUT_S = 3600
@@ -47,6 +47,8 @@ class EnvInfo:
     steps: list[dict]
     built_at: str
     size: int = 0
+    artifacts: list | None = None     # [[dir name, volume], ...]: env_artifacts()
+    path_prefix: str | None = None    # "" when none is needed: env_path_prefix()
 
     def to_json(self) -> dict:
         return dict(self.__dict__)
@@ -133,6 +135,74 @@ def require_env(repository: str) -> EnvInfo:
         raise RepoTaskError(f"no environment image for {repository}; run `cdb repotask pull {repository}` "
                             "(pulls the image and installs the dependencies once, with network)")
     return info
+
+
+# Setup outputs inside the repository directory (a venv or conda env made at the repository root, as ansible's
+# setup does) would be hidden in the agent's container, where the workspace is bind-mounted over the repository
+# path. So each untracked top-level directory the setup left there is copied once into a named Docker volume and
+# mounted read-only at the same path on top of the bind mount: paths baked into the env keep working, and no
+# episode can change what the next one sees. Docker needs a mount point inside the workspace: the harness makes
+# it, empty and owned by the host user, before the container starts; snapshots do not see empty directories.
+SKIP_ARTIFACTS = (".egg-info", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache")
+
+
+def env_artifacts(env: EnvInfo, repo_path: str, log=print) -> list[tuple[str, str]]:
+    """[(directory name, volume)] for the environment's in-repository setup outputs; creates volumes once."""
+    if env.artifacts is not None:
+        if all(docker(["volume", "inspect", vol], timeout=60).returncode == 0 for _, vol in env.artifacts):
+            return [tuple(a) for a in env.artifacts]
+    proc = docker(["run", "--rm", "--network", "none", "-w", repo_path, "--entrypoint", "git", env.tag,
+                   "-c", "safe.directory=*", "status", "--porcelain", "--ignored", "--untracked-files=normal"],
+                  timeout=300)
+    if proc.returncode != 0:
+        raise RepoTaskError(f"could not list setup outputs in {env.tag}: "
+                            f"{proc.stderr.decode(errors='replace')[-300:]}")
+    names = []
+    for line in proc.stdout.decode(errors="replace").splitlines():
+        if line[:3] not in ("?? ", "!! "):
+            continue
+        path = line[3:]
+        if path.endswith("/") and path.count("/") == 1 and not path[:-1].endswith(SKIP_ARTIFACTS):
+            names.append(path[:-1])
+    out = []
+    tag = env.image_id.split(":")[-1][:12]
+    for name in sorted(set(names)):
+        volume = f"cdbench-art-{tag}-{hashlib.sha256(name.encode()).hexdigest()[:8]}"
+        if docker(["volume", "inspect", volume], timeout=60).returncode != 0:
+            log(f"  copying {repo_path}/{name} out of {env.tag} into volume {volume} (once per environment)")
+            docker(["volume", "create", "--label", "cdbench=artifact", volume], timeout=60)
+            cp = docker(["run", "--rm", "--network", "none", "-v", f"{volume}:/dst", "--entrypoint", "cp", env.tag,
+                         "-a", f"{repo_path}/{name}/.", "/dst/"], timeout=1800)
+            if cp.returncode != 0:
+                docker(["volume", "rm", "-f", volume], timeout=60)
+                raise RepoTaskError(f"could not copy {name} out of {env.tag}: "
+                                    f"{cp.stderr.decode(errors='replace')[-300:]}")
+        out.append((name, volume))
+    env.artifacts = [list(a) for a in out]
+    atomic_write_json(env_record_path(env.repository), env.to_json())
+    return out
+
+
+# Setup and test commands each run in their own shell (as in AGENTbench), so a line like `source .venv/bin/activate`
+# does nothing. Where the setup installed the dependencies into an environment inside the repository and the
+# image's own python cannot import pytest (ansible: a conda env at /testbed/.ansible-venv), that environment's
+# bin directory is put first on PATH in every container from this image: grading, validation and the agent's.
+PATH_PROBE = r"""python -c 'import pytest' >/dev/null 2>&1 && exit 0
+for d in "$1"/*/bin "$1"/.*/bin; do
+  [ -x "$d/python" ] && "$d/python" -c 'import pytest' >/dev/null 2>&1 && { echo "$d"; exit 0; }
+done
+exit 0"""
+
+
+def env_path_prefix(env: EnvInfo, repo_path: str) -> str | None:
+    if env.path_prefix is None:
+        proc = docker(["run", "--rm", "--network", "none", "--entrypoint", "bash", env.tag, "-c", PATH_PROBE, "cdb",
+                       repo_path], timeout=300)
+        if proc.returncode != 0:
+            raise RepoTaskError(f"could not probe python in {env.tag}: {proc.stderr.decode(errors='replace')[-300:]}")
+        env.path_prefix = proc.stdout.decode().strip()
+        atomic_write_json(env_record_path(env.repository), env.to_json())
+    return env.path_prefix or None
 
 
 def wait_s(start: float) -> float:

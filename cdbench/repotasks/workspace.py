@@ -63,12 +63,14 @@ exec docker exec $stdin_flag -w "$root$rel" "$box" timeout -k 5 {COMMAND_TIMEOUT
 
 class RepoWorkspace:
     def __init__(self, env_tag: str, repo_path: str, workspace: Path, bin_dir: Path, lifetime_s: float,
-                 name: str | None = None):
+                 name: str | None = None, artifacts=(), path_prefix: str | None = None):
         self.workspace = Path(workspace)
         self.bin_dir = Path(bin_dir)
+        self.artifacts = [tuple(a) for a in artifacts]      # (dir name, volume): env.env_artifacts()
         self.box = DockerBox(
             env_tag, role="workspace", repo_path=repo_path, network=False, user=f"{os.getuid()}:{os.getgid()}",
             mounts=[(str(Path(os.path.realpath(workspace))), repo_path)], lifetime_s=lifetime_s, name=name,
+            volumes=[(vol, f"{repo_path}/{dirname}") for dirname, vol in self.artifacts], path_prefix=path_prefix,
             env={"HOME": "/tmp", "PYTHONDONTWRITEBYTECODE": "1", "PYTEST_ADDOPTS": "-p no:cacheprovider"})
 
     @property
@@ -76,6 +78,8 @@ class RepoWorkspace:
         return self.box.name
 
     def start(self) -> "RepoWorkspace":
+        for dirname, _ in self.artifacts:     # mount points for the setup-output volumes, owned by the host user
+            (self.workspace / dirname).mkdir(exist_ok=True)
         self.box.start()
         self.bin_dir.mkdir(parents=True, exist_ok=True)
         path = self.bin_dir / WRAPPER

@@ -29,6 +29,7 @@ from pathlib import Path
 
 from ..grade import GradeError
 from ..util import atomic_write_json
+from .env import env_path_prefix
 from .ladder import RepoLadder, graded_paths
 from .validate import BoxFactory, docker_box_factory, fresh_run
 
@@ -61,7 +62,9 @@ def grade_change(ladder: RepoLadder, k: int, store, start_sha: str, result_sha: 
         regression = {t: True for t in validation.must_keep}
         log.append("no code change: base results from validation")
     else:
-        run = fresh_run(factory or docker_box_factory(ladder.env.tag, task.repo_path), task, patch)
+        run = fresh_run(factory or docker_box_factory(ladder.env.tag, task.repo_path,
+                                                     path_prefix=env_path_prefix(ladder.env, task.repo_path)),
+                        task, patch)
         if not run.applied:
             raise GradeError(f"the agent's code change did not apply to the base commit: {run.apply_log[-300:]}")
         log += [f"== repository suite ({run.regression.seconds}s)\n{run.regression.log}",
