@@ -131,7 +131,10 @@ What we take from this:
 **Imported: SlopCodeBench problems.** `gabeorlanski/scb-problems`, Apache-2.0, pinned by commit. Each problem
 is `config.yaml`, `checkpoint_N.md`, `tests/test_checkpoint_N.py` and `solutions/checkpoint_N/`. Our native
 ladders use the same layout, so one loader reads both and a native ladder could be contributed upstream.
-Twelve of the 36 problems are pure-stdlib Python and are the recommended subset. Their canary strings are kept.
+Nine of the 36 problems run in the stock grader image (standard library only, for the solution and its
+tests): `cfgpipe`, `circuit_eval`, `dag_execution`, `database_migration`, `eve_jump_planner`, `forge`, `l2m`,
+`log_query` and `sith`. The other 27 need third-party packages and are refused until a grader image with
+those packages exists. Canary strings are kept.
 
 **Not reused: the SlopCodeBench runner.** It drives one agent down one chain. Our unit is an episode in a
 graph: forked probes, foreign starting snapshots, scheme hooks between stages. That is the part that is new,
