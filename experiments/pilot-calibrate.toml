@@ -1,8 +1,10 @@
+# Spends on: cc-haiku (cheap) and codex-luna-host (cheap; runs Codex with its own sandbox off, see docs/RUNNER.md).
+# No frontier agent: runs without --allow-frontier.
+#
 # Pilot calibration: does a cheap probe pay more to extend the awful anchor than the clean one?
 #
-# Spends on: cc-haiku only (cheap tier).
-# Episodes: ladders x probes x anchors x stages x seeds = 1 x 1 x 2 x 4 x 3 = 24.
-# Three seeds is enough to see whether an effect is large; it is not enough to admit or reject a stage.
+# Episodes: ladders x probes x anchors x stages x seeds = 1 x 2 x 2 x 4 x 3 = 48.
+# Three seeds is enough to see whether an effect is large. It is not enough to admit or reject a stage.
 #   cdb run experiments/pilot-calibrate.toml --dry-run
 
 name = "pilot-calibrate"
@@ -17,6 +19,6 @@ max_cost_usd = 2.0
 effort_cap = 2000000
 
 [calibrate]
-probes = ["cc-haiku"]
+probes = ["cc-haiku", "codex-luna-host"]
 anchors = ["clean", "awful"]
 scheme = "none"

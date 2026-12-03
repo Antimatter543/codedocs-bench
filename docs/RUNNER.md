@@ -57,8 +57,17 @@ modules, or its tests need packages the grader image lacks) is refused with the 
   talked to a real endpoint.** See [The loop adapter](#the-loop-adapter).
 - `claude_code`: `claude -p` with the invocation documented in `cdbench/agents/claude_code.py`. Prompt on
   stdin, wall-clock timeout enforced by killing the process group. Verified against a real stream.
-- `codex`: **experimental, never run.** Implemented from the documented `codex exec --json` events. Cost is
-  computed from `configs/prices.toml`, which has no entry for the codex model (cost_source `none` until added).
+- `codex`: `codex exec --json`. The event parser was checked against a real run (codex-cli 0.172.0,
+  gpt-6-luna) and has had little use beyond that. Three things to know:
+  - It runs with a fresh `CODEX_HOME` so your own `~/.codex/AGENTS.md` and settings stay out of the run. That
+    home is created under `~/.cache/cdbench`, because Codex will not install its helper binaries under `/tmp`
+    and every file edit fails without them.
+  - Codex's `workspace-write` sandbox cannot write on hosts that restrict unprivileged user namespaces
+    (Ubuntu 24.04 by default). The adapter reports that as an `agent_error` saying all edits failed. The
+    `codex-*-host` agents set `sandbox = "danger-full-access"`, which runs the model's commands on the host
+    with no sandbox; use them only because the runner's workspaces are throwaway directories.
+  - `turns` is the number of completed items (messages, commands, edits), since Codex reports a whole run as
+    one turn. Dollars are computed from `configs/prices.toml`.
 - `command`: any CLI via a shell template; see the docstring in `cdbench/agents/command.py` for the
   placeholders and the optional usage file.
 - `scripted`: applies an anchor tree instead of calling a model (`mode = apply | previous | nothing | wipe`).

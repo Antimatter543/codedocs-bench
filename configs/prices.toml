@@ -29,8 +29,19 @@ cache_write = 10.0
 cached_input = 0.20
 output = 40.0
 
-# Codex: no verified price is known to this project for gpt-6.1-sol. Add one to get computed costs:
-# [models."gpt-6.1-sol"]
-# input = ...
-# cached_input = ...
-# output = ...
+# OpenAI rows: developers.openai.com/api/docs/pricing (up-to-272k-token tier), read 2026-12-03 through a
+# page summariser. Spot-check these before quoting a dollar figure; token counts do not depend on them.
+[models."gpt-6-luna"]
+input = 0.10
+cached_input = 0.01
+output = 0.50
+
+[models."gpt-6.1-terra"]
+input = 1.0
+cached_input = 0.05
+output = 5.0
+
+[models."gpt-6.1-sol"]
+input = 2.0
+cached_input = 0.10
+output = 10.0

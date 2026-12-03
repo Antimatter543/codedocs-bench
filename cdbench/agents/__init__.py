@@ -29,7 +29,7 @@ from .scripted import NoopAdapter, ScriptedAdapter
 
 ADAPTERS = ("claude_code", "codex", "command", "scripted", "loop", "noop")
 USER_ADAPTERS = tuple(a for a in ADAPTERS if a != "noop")
-EXPERIMENTAL_ADAPTERS = {"codex": "unverified: implemented from the documented event format, never run"}
+EXPERIMENTAL_ADAPTERS = {"codex": "parser checked on one real run; little use beyond that"}
 PROMPT_VARIANTS = ("default", "maintained")
 NOOP_AGENT = AgentConfig(id="noop", adapter="noop", model=None, tier="synthetic")
 

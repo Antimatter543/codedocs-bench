@@ -32,11 +32,38 @@ tier = "standard"
 model = "claude-sonnet-5-5"
 prompt_variant = "maintained"
 
-# ---- Codex CLI (EXPERIMENTAL: never run by this project) -----------------------------------------------
-# Cost is computed from configs/prices.toml; add a price entry for the model or cost_source will be "none".
+# ---- Codex CLI (parser checked against a real gpt-6-luna run, codex-cli 0.172.0) ------------------------
+# Cost is computed from configs/prices.toml; without a price entry cost_source is "none".
+#
+# sandbox: Codex's own "workspace-write" sandbox is the default. On hosts that restrict unprivileged user
+# namespaces (Ubuntu 24.04's default) it cannot write and every edit fails; the adapter reports that as an
+# agent_error. The "-host" variants below turn Codex's sandbox off, so the model's commands run on the host
+# with your permissions. Use them only with throwaway workspaces, which is what the runner creates.
+[agents.codex-luna]
+adapter = "codex"
+tier = "cheap"
+model = "gpt-6-luna"
+
+[agents.codex-luna-host]
+adapter = "codex"
+tier = "cheap"
+model = "gpt-6-luna"
+sandbox = "danger-full-access"
+
+[agents.codex-terra]
+adapter = "codex"
+tier = "cheap"
+model = "gpt-6.1-terra"
+
+[agents.codex-terra-host]
+adapter = "codex"
+tier = "cheap"
+model = "gpt-6.1-terra"
+sandbox = "danger-full-access"
+
 [agents.codex-default]
 adapter = "codex"
-tier = "frontier"
+tier = "standard"
 model = "gpt-6.1-sol"
 
 # ---- Reference loop over an OpenAI-compatible endpoint (cdbench/agents/loop.py) ------------------------

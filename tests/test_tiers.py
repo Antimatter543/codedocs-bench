@@ -106,7 +106,8 @@ def test_shipped_agents_have_the_specified_tiers():
     for agent in shipped.values():
         assert agent.tier in TIERS, f"{agent.id} has no valid tier"
     expected = {"cc-haiku": "cheap", "cc-sonnet": "standard", "cc-sonnet-maintained": "standard",
-                "cc-opus": "frontier", "cc-fable": "frontier", "codex-default": "frontier",
+                "cc-opus": "frontier", "cc-fable": "frontier", "codex-default": "standard", "codex-luna": "cheap", "codex-luna-host": "cheap",
+                "codex-terra": "cheap", "codex-terra-host": "cheap",
                 "loop-ollama": "open", "loop-openrouter": "open", "loop-vllm": "open"}
     for agent_id, tier in expected.items():
         assert shipped[agent_id].tier == tier
