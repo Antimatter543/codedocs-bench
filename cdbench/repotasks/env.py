@@ -20,9 +20,11 @@ GB of CUDA libraries); the tests do not use a GPU.
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import shlex
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -156,8 +158,28 @@ def require_env(repository: str) -> EnvInfo:
 SKIP_ARTIFACTS = (".egg-info", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache")
 
 
+_ARTIFACT_LOCK = threading.Lock()
+
+
 def env_artifacts(env: EnvInfo, repo_path: str, log=print) -> list[tuple[str, str]]:
-    """[(directory name, volume)] for the environment's in-repository setup outputs; creates volumes once."""
+    """[(directory name, volume)] for the environment's in-repository setup outputs; creates volumes once.
+
+    Serialised across threads and processes (episodes start in parallel): a lock file in the cache."""
+    lock_path = cache_root() / "envs" / f".{env.repository}.artifacts.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with _ARTIFACT_LOCK, open(lock_path, "w") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        try:
+            return _env_artifacts(env, repo_path, log)
+        finally:
+            fcntl.flock(fh, fcntl.LOCK_UN)
+
+
+def _env_artifacts(env: EnvInfo, repo_path: str, log=print) -> list[tuple[str, str]]:
+    if env.artifacts is None:              # another process may have finished since this one loaded the record
+        fresh = load_env(env.repository)
+        if fresh is not None and fresh.image_id == env.image_id and fresh.artifacts is not None:
+            env.artifacts = fresh.artifacts
     if env.artifacts is not None:
         if all(docker(["volume", "inspect", vol], timeout=60).returncode == 0 for _, vol in env.artifacts):
             return [tuple(a) for a in env.artifacts]
@@ -178,15 +200,17 @@ def env_artifacts(env: EnvInfo, repo_path: str, log=print) -> list[tuple[str, st
     tag = env.image_id.split(":")[-1][:12]
     for name in sorted(set(names)):
         volume = f"cdbench-art-{tag}-{hashlib.sha256(name.encode()).hexdigest()[:8]}"
-        if docker(["volume", "inspect", volume], timeout=60).returncode != 0:
-            log(f"  copying {repo_path}/{name} out of {env.tag} into volume {volume} (once per environment)")
-            docker(["volume", "create", "--label", "cdbench=artifact", volume], timeout=60)
-            cp = docker(["run", "--rm", "--network", "none", "-v", f"{volume}:/dst", "--entrypoint", "cp", env.tag,
-                         "-a", f"{repo_path}/{name}/.", "/dst/"], timeout=1800)
-            if cp.returncode != 0:
-                docker(["volume", "rm", "-f", volume], timeout=60)
-                raise RepoTaskError(f"could not copy {name} out of {env.tag}: "
-                                    f"{cp.stderr.decode(errors='replace')[-300:]}")
+        # The record lists a volume only after its copy finished, so a volume found here without that (a copy
+        # interrupted by a crash) may be partial: start it again.
+        docker(["volume", "rm", "-f", volume], timeout=60)
+        log(f"  copying {repo_path}/{name} out of {env.tag} into volume {volume} (once per environment)")
+        docker(["volume", "create", "--label", "cdbench=artifact", volume], timeout=60)
+        cp = docker(["run", "--rm", "--network", "none", "-v", f"{volume}:/dst", "--entrypoint", "cp", env.tag,
+                     "-a", f"{repo_path}/{name}/.", "/dst/"], timeout=1800)
+        if cp.returncode != 0:
+            docker(["volume", "rm", "-f", volume], timeout=60)
+            raise RepoTaskError(f"could not copy {name} out of {env.tag}: "
+                                f"{cp.stderr.decode(errors='replace')[-300:]}")
         out.append((name, volume))
     env.artifacts = [list(a) for a in out]
     atomic_write_json(env_record_path(env.repository), env.to_json())
