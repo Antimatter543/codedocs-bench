@@ -220,6 +220,23 @@ def test_doc_only_change_is_not_graded(toy, tmp_path):
     assert keep == ["calc.py"] and drop == ["README.md", "REPOMAP.md"]
 
 
+def test_pilot_experiment_plans(toy):
+    """experiments/repo-frozen-pilot.toml parses and plans (on the toy repository, with a free agent)."""
+    import tomllib
+
+    from cdbench.util import repo_root
+    raw = tomllib.loads((repo_root() / "experiments" / "repo-frozen-pilot.toml").read_text())
+    assert raw["frozen"]["probe"] == "codex-terra-host" and raw["seeds"] == [0, 1]
+    raw["ladders"] = ["agentbench:toy_calc"]
+    exp = experiment_from_dict(raw, sandbox="local", agent_override="scripted-clean")
+    roles: dict[str, int] = {}
+    for n in exp.nodes:
+        roles[n.role] = roles.get(n.role, 0) + 1
+    # 1 task x 5 arms x 2 seeds probes; scribes: notes (model) and repomap (noop) at the one task
+    assert roles == {"probe": 10, "scribe": 2}
+    assert exp.scribe_caps.timeout_s == 3600
+
+
 @pytest.mark.skipif(not docker_ok()[0], reason="Docker not available")
 def test_real_workspace_container(tmp_path):
     """Wrapper, uid, no network and cleanup in a real container, if an environment image is present."""

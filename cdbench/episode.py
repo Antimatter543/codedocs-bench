@@ -415,6 +415,13 @@ def _run_body(spec: EpisodeSpec, rc: RunContext, record: dict, ws_root: Path, st
         context.update(ladder.staleness(docs_k, k) if docs_k is not None
                        else {"stale_by_commits": None, "stale_by_days": None})
         context["docs_from_checkpoint"] = docs_k
+        # On large repositories a generated map or an injected file can be cut to fit its budget: say so.
+        cuts = []
+        if "[... truncated:" in reader_block:
+            cuts.append("injection")
+        if any("not shown (token budget)" in text for path, text in start_files.items() if scheme.is_doc(path)):
+            cuts.append("map")
+        context["doc_truncated"] = cuts
     record["context"] = context
 
     # 7. Integrity.

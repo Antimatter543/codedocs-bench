@@ -81,9 +81,21 @@ def _run_suite(box: Box, spec: TestSpec, timeout: float) -> SuiteRun:
     return SuiteRun(results=results, log="\n".join(logs), seconds=round(time.monotonic() - start, 1))
 
 
+PROTECT_SETUP_DIRS = ("git status --porcelain --untracked-files=normal | sed -n 's|^?? \\([^/]*\\)/$|/\\1/|p' "
+                      ">> \"$(git rev-parse --git-dir)/info/exclude\"")
+
+
 def run_task_tests(box: Box, task: RepoTask, patch: str | None, *, timeout: float = TEST_TIMEOUT_S,
                    regression: bool = True) -> TaskRun:
     """Base commit + patch, then the repository suite, then the hidden tests (AGENTbench's order)."""
+    if not getattr(box, "_cdb_protected", False):
+        # The setup may have left untracked (not ignored) directories in the repository: ansible's conda env is
+        # /testbed/.ansible-venv. Mark the ones present when the box is first used as ignored, so the
+        # `git clean` below (which removes untracked but never ignored files) leaves the environment alone.
+        prot = box.exec(PROTECT_SETUP_DIRS, timeout=120)
+        if not prot.ok:
+            raise RepoTaskError(f"could not protect the setup's directories: {prot.output[-300:]}")
+        box._cdb_protected = True
     reset = box.exec(f"git checkout -q -f {shlex.quote(task.base_commit)} && git clean -fdq", timeout=600)
     if not reset.ok:
         raise RepoTaskError(f"could not check out {task.base_commit[:12]}: {reset.output[-400:]}")

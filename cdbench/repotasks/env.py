@@ -33,6 +33,10 @@ from .container import DockerBox, docker, image_info, pull
 
 PIP_EXTRA_INDEX = "https://download.pytorch.org/whl/cpu"
 SETUP_TIMEOUT_S = 3600
+# Runs after the setup commands, in the same way the containers pick their python (PATH_PROBE below).
+RUNNER_DEPS = ("py=python; python -c 'import pytest' >/dev/null 2>&1 || for d in ./*/bin ./.*/bin; do "
+               "[ -x \"$d/python\" ] && \"$d/python\" -c 'import pytest' >/dev/null 2>&1 && { py=\"$d/python\"; break; }; "
+               "done; $py -c 'import pytest_jsonreport' >/dev/null 2>&1 || $py -m pip install -q pytest-json-report")
 
 
 @dataclass
@@ -118,6 +122,12 @@ def build_env(tasks: list[RepoTask], *, env_task: RepoTask | None = None, rebuil
             steps.append({"command": command, "returncode": res.returncode, "seconds": res.seconds,
                           "output_tail": res.output[-1500:]})
             log(f"  [{res.returncode}] {res.seconds:7.1f}s  {command}")
+        # The task runners call pytest with --json-report; some setups (ansible's) never install the plugin.
+        # Install it into the python the containers will use (see env_path_prefix), only if it is missing.
+        runner = box.exec(f"export PIP_EXTRA_INDEX_URL={PIP_EXTRA_INDEX}; {RUNNER_DEPS}", timeout=SETUP_TIMEOUT_S)
+        steps.append({"command": "[harness] " + RUNNER_DEPS, "returncode": runner.returncode,
+                      "seconds": runner.seconds, "output_tail": runner.output[-1500:]})
+        log(f"  [{runner.returncode}] {runner.seconds:7.1f}s  [harness] runner dependencies")
         image_id = box.commit(tag)
     finally:
         box.close()
