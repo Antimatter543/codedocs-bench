@@ -11,8 +11,8 @@ Mapping onto RECORD_SCHEMA's grade block:
 - ``regressions``: tests in the validated ``must_keep`` set (passing at the base commit, expected passing by
   the source, passing twice with the reference change here) that do not pass after the change. A test missing
   from the run counts as not passing (AGENTbench counted it as passing).
-- ``entry`` is the base commit's results from validation; ``by_checkpoint`` has the task's checkpoint for the
-  hidden tests and ``"repo"`` for the must-keep set.
+- ``entry`` is the base commit's results from validation; ``by_checkpoint`` has the task's checkpoint (the
+  hidden tests); ``must_keep`` has the must-keep set's counts at entry and exit.
 - A results file that never appears, or a patch that does not apply, raises GradeError: the episode becomes a
   ``harness_error``, never a silent pass or fail. (The patch is taken against the agent's own start tree, whose
   code equals the base commit, so it applies unless the harness is wrong.)
@@ -85,15 +85,16 @@ def grade_change(ladder: RepoLadder, k: int, store, start_sha: str, result_sha: 
     current = _counts(hidden)
     return {
         "entry": {"passing": bool(validation.base_hidden) and all(validation.base_hidden.values()),
-                  "by_checkpoint": {str(k): _counts(validation.base_hidden),
-                                    "repo": _counts({t: True for t in validation.must_keep})}},
-        "exit": {"by_checkpoint": {str(k): current, "repo": _counts(regression, validation.must_keep)}},
+                  "by_checkpoint": {str(k): _counts(validation.base_hidden)}},
+        "exit": {"by_checkpoint": {str(k): current}},
         "stage_pass_frac": round(current["passed"] / current["total"], 4) if current["total"] else 0.0,
         "solved": solved,
         "regressions": len(regressed),
         "clean": solved and not regressed,
         "failed_tests": sorted(t for t, ok in hidden.items() if not ok) + regressed[:200],
         # Additions for repository tasks (docs/RECORD_SCHEMA.md):
+        "must_keep": {"entry": _counts({t: True for t in validation.must_keep}),
+                      "exit": _counts(regression, validation.must_keep)},
         "graded_files": len(keep),
         "ungraded_files": dropped[:50],
     }
