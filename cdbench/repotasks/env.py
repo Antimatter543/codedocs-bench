@@ -34,6 +34,14 @@ from . import RepoTask, RepoTaskError, cache_root
 from .container import DockerBox, docker, image_info, pull
 
 PIP_EXTRA_INDEX = "https://download.pytorch.org/whl/cpu"
+# Setups install unpinned packages, so building an environment today can get versions newer than the ones the
+# source's results were produced with. Where that breaks a repository's own suite, pin it here (pip constraints,
+# applied through PIP_CONSTRAINT to every setup command). Each entry says what it fixes.
+BUILD_CONSTRAINTS: dict[str, list[str]] = {
+    # pytest 9 makes a parametrize over itertools.product a collection error in ansible's own unit tests
+    # (test/units/module_utils/basic/test_set_mode_if_different.py), which aborts the whole repository suite.
+    "ansible_ansible": ["pytest<9"],
+}
 SETUP_TIMEOUT_S = 3600
 # Runs after the setup commands, in the same way the containers pick their python (PATH_PROBE below).
 RUNNER_DEPS = ("py=python; python -c 'import pytest' >/dev/null 2>&1 || for d in ./*/bin ./.*/bin; do "
@@ -83,7 +91,10 @@ def choose_env_task(tasks: list[RepoTask]) -> RepoTask:
 
 
 def fingerprint(task: RepoTask, base_image_id: str) -> str:
-    payload = json.dumps([base_image_id, task.id, task.base_commit, list(task.setup_commands), PIP_EXTRA_INDEX])
+    parts = [base_image_id, task.id, task.base_commit, list(task.setup_commands), PIP_EXTRA_INDEX]
+    if BUILD_CONSTRAINTS.get(task.repository):
+        parts.append(BUILD_CONSTRAINTS[task.repository])
+    payload = json.dumps(parts)
     return hashlib.sha256(payload.encode()).hexdigest()[:12]
 
 
@@ -119,14 +130,25 @@ def build_env(tasks: list[RepoTask], *, env_task: RepoTask | None = None, rebuil
                             timeout=600)
         if not checkout.ok:
             raise RepoTaskError(f"base commit {task.base_commit} not in {task.image}: {checkout.output[-400:]}")
+        pip_env = f"export PIP_EXTRA_INDEX_URL={PIP_EXTRA_INDEX}; "
+        constraints = BUILD_CONSTRAINTS.get(task.repository, [])
+        if constraints:
+            wrote = box.exec("printf '%s\\n' " + " ".join(shlex.quote(c) for c in constraints)
+                             + " > /tmp/cdb-constraints.txt", timeout=60)
+            if not wrote.ok:
+                raise RepoTaskError(f"could not write pip constraints: {wrote.output[-300:]}")
+            pip_env += "export PIP_CONSTRAINT=/tmp/cdb-constraints.txt; "
+            steps.append({"command": "[harness] pip constraints: " + ", ".join(constraints), "returncode": 0,
+                          "seconds": 0.0, "output_tail": ""})
+            log(f"  [harness] pip constraints: {', '.join(constraints)}")
         for command in task.setup_commands:
-            res = box.exec(f"export PIP_EXTRA_INDEX_URL={PIP_EXTRA_INDEX}; {command}", timeout=SETUP_TIMEOUT_S)
+            res = box.exec(pip_env + command, timeout=SETUP_TIMEOUT_S)
             steps.append({"command": command, "returncode": res.returncode, "seconds": res.seconds,
                           "output_tail": res.output[-1500:]})
             log(f"  [{res.returncode}] {res.seconds:7.1f}s  {command}")
         # The task runners call pytest with --json-report; some setups (ansible's) never install the plugin.
         # Install it into the python the containers will use (see env_path_prefix), only if it is missing.
-        runner = box.exec(f"export PIP_EXTRA_INDEX_URL={PIP_EXTRA_INDEX}; {RUNNER_DEPS}", timeout=SETUP_TIMEOUT_S)
+        runner = box.exec(pip_env + RUNNER_DEPS, timeout=SETUP_TIMEOUT_S)
         steps.append({"command": "[harness] " + RUNNER_DEPS, "returncode": runner.returncode,
                       "seconds": runner.seconds, "output_tail": runner.output[-1500:]})
         log(f"  [{runner.returncode}] {runner.seconds:7.1f}s  [harness] runner dependencies")
