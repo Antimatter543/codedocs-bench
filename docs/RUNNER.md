@@ -20,8 +20,8 @@ uv venv .venv && uv pip install -e '.[dev]'     # runtime dependency: pyyaml onl
 | `cdb ladder show <id> [--spec K]` | Stages, kinds, axes; `--spec K` prints checkpoint K's spec exactly as an agent sees it |
 | `cdb ladder validate <id>` | Structural checks on `cdb.toml`, canaries and tests, then `scripts/validate_ladder.py` |
 | `cdb scb fetch` | Clone scb-problems at the pinned commit into `vendor/scb-problems` |
-| `cdb agents` / `cdb schemes` | Configured agents (`configs/agents.toml`) and context schemes |
-| `cdb run exp.toml` | Run an experiment. `--dry-run` prints the graph and counts; `--jobs N`; `--sandbox local`; `--agent-override <id>`; `--retry-errors`; `--keep-workspaces` |
+| `cdb agents` / `cdb schemes` | Configured agents (`configs/agents.toml`) with their spending tier, and context schemes |
+| `cdb run exp.toml` | Run an experiment. `--dry-run` prints the graph, counts and episodes per agent and tier; `--jobs N`; `--sandbox local`; `--agent-override <id>`; `--allow-frontier`; `--retry-errors`; `--keep-workspaces` |
 | `cdb status <exp>` | Records by status and role, solved/clean/excluded counts, cost, schema problems, harness errors |
 | `cdb episode show <id-prefix>` | One record, its parent and side files |
 | `cdb grader build` | Build the grader image |
@@ -50,8 +50,11 @@ modules, or its tests need packages the grader image lacks) is refused with the 
 
 ## Agents
 
-`configs/agents.toml` maps an id to an adapter and settings. Adapters:
+`configs/agents.toml` maps an id to an adapter, a spending tier and settings. Adapters:
 
+- `loop`: the reference agent loop over any OpenAI-compatible `/chat/completions` endpoint (Ollama,
+  vLLM, llama.cpp, OpenRouter, Groq, Together...). **Tested only against a scripted fake server; it has never
+  talked to a real endpoint.** See [The loop adapter](#the-loop-adapter).
 - `claude_code`: `claude -p` with the invocation documented in `cdbench/agents/claude_code.py`. Prompt on
   stdin, wall-clock timeout enforced by killing the process group. Verified against a real stream.
 - `codex`: **experimental, never run.** Implemented from the documented `codex exec --json` events. Cost is
@@ -61,6 +64,142 @@ modules, or its tests need packages the grader image lacks) is refused with the 
 - `scripted`: applies an anchor tree instead of calling a model (`mode = apply | previous | nothing | wipe`).
   Its records are `synthetic: true`.
 - `noop` (internal): the "scribe" for schemes written only by a hook (`repomap`).
+
+### Spending tiers and the frontier guard
+
+Every agent has `tier = "synthetic" | "open" | "cheap" | "standard" | "frontier"`: `cc-haiku` cheap,
+`cc-sonnet` standard, `cc-opus`, `cc-fable` and `codex-default` frontier, the `loop-*` templates open,
+scripted agents synthetic. The tier is a label for spending, not part of the episode key, so changing it
+never changes an episode id.
+
+`cdb run` refuses an experiment that would run any episode with a frontier-tier agent unless
+`--allow-frontier` is passed. The error names each such agent and how many planned episodes it would run,
+and nothing is written. **A missing or unknown tier counts as frontier** (fail closed): a new agent table
+without `tier`, or a typo such as `tier = "chaep"`, is refused until it is labelled. `--agent-override` is
+applied before the check, so overriding every agent with a cheaper one lifts the refusal. `--dry-run`
+never needs the flag; it prints episodes per agent with the tier, and says whether the real run would
+need `--allow-frontier`. `execute()` enforces the same guard for programmatic callers
+(`allow_frontier=False` by default). The plan summary in `experiment.json` has a `spend` block
+(`{agent: {tier, episodes}}`).
+
+The example experiments use `cc-haiku` or a `loop-*` agent as probe and scribe (`smoke-mini` keeps the
+free scripted agent), and the first lines of each file say which agents it spends on. `probe.toml` has
+frontier authors (`cc-opus`, `cc-fable`) and needs `--allow-frontier`.
+
+### The loop adapter
+
+`cdbench/agents/loop.py` is a small tool-calling loop that we version ourselves (`LOOP_VERSION`), so the
+instrument does not drift when a vendor updates its CLI, and anyone with an open model can run the
+benchmark. Standard library only (`urllib`); no new dependencies.
+
+```toml
+[agents.loop-ollama]
+adapter = "loop"
+tier = "open"
+model = "qwen3-coder:30b"              # must be a model the endpoint serves
+base_url = "http://localhost:11434/v1" # the part before /chat/completions
+api_key_env = ""                       # NAME of the env var holding the key; "" for local servers
+temperature = 0                        # default 0; the episode seed is sent as `seed`
+max_steps = 100                        # requests per episode; caps.max_turns also applies (the lower wins)
+request_timeout_s = 600                # one request; a hung server is retried, then the episode fails
+command_timeout_s = 120                # one bash call
+observation_chars = 12000              # each tool result is cut to this, keeping head and tail
+exec = "docker"                        # docker (default) | local
+# image = "cdbench-grader:py3.13"      # docker only
+# max_retries = 6                      # 429 / 5xx / connection failures; retry_base_s = 1, retry_max_s = 60
+[agents.loop-ollama.extra_body]        # optional: merged into every request body
+max_tokens = 4096
+```
+
+`extra_body` may not set `model`, `messages`, `tools`, `tool_choice`, `stream`, `seed` or `temperature`.
+`effort`, if set, is sent as `reasoning_effort`. Options are validated when the agents file is loaded.
+
+**Tools offered to the model:** `bash(command)`, `read_file(path)`, `write_file(path, content)`,
+`replace_in_file(path, old, new)` (exact text, must match once), `done(summary)`. Paths are relative to
+the repository (absolute paths under `/work`, or under the workspace in local mode, are accepted) and may
+not leave it, including through symlinks. Malformed arguments (bad JSON, a missing or mistyped field,
+an unknown tool) produce an `error: ...` observation and the loop continues. Double-encoded JSON
+arguments and the legacy `function_call` field are accepted.
+
+**What runs where** (`exec = "docker"`):
+
+```
+ host: cdb run (one thread per episode)                 container cdb-agent-<id> (one per episode)
+ ┌──────────────────────────────────────┐               ┌───────────────────────────────────────┐
+ │ LoopAdapter                          │  docker exec  │ image cdbench-grader:py3.13            │
+ │  ├─ HTTPS/HTTP ──▶ model endpoint    │ ────────────▶ │ timeout -k 2 <t> bash -c "<command>"   │
+ │  │   (API key read from the env      │  bash calls   │ --network none, read-only root,        │
+ │  │    here; never enters container)  │               │ tmpfs /tmp, cap-drop ALL, 256 pids,    │
+ │  ├─ read_file / write_file /         │               │ 1 GiB, --user <host uid:gid>           │
+ │  │  replace_in_file: on the host,    │               │                                       │
+ │  │  inside the workspace only        │               │  /work  (read-write bind mount)        │
+ │  └─ workspace /tmp/cdb-ws-*/repo ────┼───────────────┼─▶ same files, owned by the host user   │
+ └──────────────────────────────────────┘               └───────────────────────────────────────┘
+```
+
+The container is `docker run --rm --init ... sleep <timeout + 2 min>` and receives `docker kill` when the
+episode ends, on every path: done, caps, timeout, harness error and Ctrl-C (the runner's abort). If the
+harness itself is killed with SIGKILL, the `sleep` ends shortly after the episode's wall-clock cap and
+`--rm` removes the container. Each `bash` call runs under coreutils `timeout` inside the container (it
+kills the command's process group), with a host-side backstop. Background jobs started by one call may
+keep running inside the container until the episode ends. Output is captured with bounded memory (head
+and tail kept), then cut to `observation_chars`.
+
+`exec = "local"` runs `bash -c` on the host with cwd = workspace and a minimal environment (PATH, a
+private HOME, no API keys); background jobs are killed when the call returns. It gives no isolation and is
+recorded as `exec=local` in `environment.harness_version`.
+
+**Stopping and statuses:** `done` → completed. Two replies in a row without a tool call → completed, or
+agent_error if the model never called a tool at all (typical of an endpoint that ignores tool
+definitions). `max_steps` / `caps.max_turns` requests → budget. `caps.max_cost_usd` exceeded → budget
+(only for models with a price entry). A context-length error from the server → budget. Wall clock
+`caps.timeout_s` → timeout (time spent waiting on retries counts). The server rejecting tool definitions
+(e.g. Ollama's `does not support tools`) → agent_error with the server's message. Other 4xx about the
+request → agent_error. Infrastructure failures are **harness errors**, not agent failures, so
+`--retry-errors` re-runs them: a missing API key variable, authentication refused (401/403), 404 (wrong
+`base_url` or model), an unreachable server or 429/5xx still failing after `max_retries` (capped
+exponential backoff; `Retry-After` is honoured), and a container that cannot start.
+
+**Accounting:** per request, `usage.prompt_tokens - prompt_tokens_details.cached_tokens` → input,
+`cached_tokens` → cache_read (cache reads are not double-counted), `completion_tokens` → output;
+cache_write is 0. Turns = successful requests. Dollars come from `configs/prices.toml` when `model` is
+listed (cost_source `computed`), else cost_source `none`. No open-model prices are shipped.
+
+**Record compatibility.** Tool calls are reported in the claude-code naming the metrics and integrity
+checks already read: `read_file` → `Read`, `write_file` → `Write`, `replace_in_file` → `Edit`, `bash` →
+`Bash` (with `/work` rewritten to the host workspace path, so writes there are not taken as writes
+outside it), plus `done`. Calls with bad arguments are counted as `invalid:<tool>`, unknown tools as
+`unknown:<name>`, and calls refused for leaving the workspace as `refused:<tool>`: nothing was touched, so
+they raise no integrity flag, but they show in `effort.tool_calls_by_name`. `files_read` /
+`file_rereads` count `read_file` calls plus, best effort, files named by `cat`, `head`, `tail` and
+`sed -n` in bash commands. (The claude-code adapter counts only its `Read` tool calls; this extra source
+exists because weak models read files through bash much more often.) `environment.ambient_fingerprint`
+is a hash of the loop version, system prompt, tool definitions, base URL, temperature, `extra_body` and
+exec mode. `transcript.jsonl` has one event per line: `start`, `request` (a summary: step, message count,
+characters), `response` (the assistant message, usage, finish_reason), `tool_use`, `observation`, `nudge`,
+`retry`, `error`, `result`. The prompt itself is in `prompt.md`, and the API key never appears.
+
+**Pointing it at a server.** The shipped `loop-*` entries are templates: set `model` to what the
+endpoint serves.
+
+- Ollama: `ollama pull <model>`, `ollama serve`, then `cdb run exp.toml --agent-override loop-ollama`.
+  Ollama's OpenAI endpoint is `http://localhost:11434/v1`. A model without tool support fails at once
+  with agent_error and Ollama's message. Raise Ollama's context length (`OLLAMA_CONTEXT_LENGTH`) for long
+  episodes: its default is small, and a silently truncated context looks like a confused model.
+- OpenRouter: `export OPENROUTER_API_KEY=...`, set `model` to an OpenRouter model id that supports tools.
+  Provider routing can go in `extra_body` (`provider = {...}`).
+- vLLM: `vllm serve <model> --enable-auto-tool-choice --tool-call-parser <parser>`. Without those flags
+  vLLM rejects or ignores `tools`. Base URL `http://localhost:8000/v1`.
+- From inside the container nothing needs the network. The endpoint is called from the host, so
+  `localhost` means the host.
+
+**Limits.** Never run against a real endpoint, so real-server quirks (other error formats, tool-call
+dialects, usage fields) are only as covered as the fake server's script. No streaming. No prompt caching
+control (cached tokens are counted only if the server reports them). The context is never compacted: long
+episodes end with budget at the model's context length. The cost cap is enforced only for models in
+`configs/prices.toml`. `cd` does not persist between bash calls. In exec=docker the image is the grader's,
+so the agent has Python 3.13, pytest and coreutils but no `git` or network installs. The bash-read count
+does not follow `cd` and skips globs and variables.
 
 ## Schemes
 
@@ -82,6 +221,7 @@ Everything in RECORD_SCHEMA.md is written exactly as specified. These fields are
 | `context.doc_valid`, `context.doc_problems` | The scheme's mechanical check of what the writer left (`map-json` schema, `minimal` 30-line limit, `adr` append-only); `null` when the scheme has none or the role does not write |
 | `integrity.evidence` | What triggered each flag |
 | `environment.sandbox`, `scheme_sha`, `prompt_sha256`, `workspace` | Grader used; hash of the resolved scheme and of the exact prompt (so edits to a scheme mid-experiment are detectable; `cdb status` warns); workspace path with `--keep-workspaces` |
+| `effort.tool_calls_by_name` keys `done`, `invalid:*`, `unknown:*`, `refused:*` | Loop adapter only: see [The loop adapter](#the-loop-adapter) |
 
 In a `harness_error` record, blocks the harness could not compute are `null` (for example `grade` when the
 grader failed); `cdb status` lists these. Extra side files: `junit.entry.xml` (entry grade),
@@ -108,5 +248,7 @@ test-set digest and sandbox).
   records exactly which, so runs from different setups can be told apart, but the runner does not strip
   them. A clean configuration directory would also remove the subscription login.
 - The local sandbox gives no isolation beyond `python -S`. Use Docker for anything that is scored.
+- The `loop` adapter has been tested only against a scripted fake server, never against a real model
+  endpoint. Check one transcript by hand before trusting its numbers.
 - SlopCodeBench problems with test or solution dependencies (27 of 36) are flagged `needs_deps` and cannot
   run until the grader image grows per-ladder dependencies.

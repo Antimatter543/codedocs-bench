@@ -17,6 +17,10 @@ from typing import Any, Protocol
 
 AGENT_STATUSES = ("completed", "timeout", "budget", "agent_error")
 
+# Spending tiers, cheapest first. `cdb run` refuses frontier episodes without --allow-frontier; a missing or
+# unknown tier counts as frontier (fail closed). synthetic = no model at all (scripted, noop).
+TIERS = ("synthetic", "open", "cheap", "standard", "frontier")
+
 # Set by the runner on Ctrl-C / SIGTERM: running agents are killed and their episodes leave no record.
 ABORT = threading.Event()
 
@@ -53,6 +57,9 @@ class ToolCall:
     name: str
     input: dict[str, Any]
     id: str | None = None
+    # Files this call read without being a Read call (the loop adapter's best-effort parse of cat/head/tail/
+    # sed -n in a shell command). Counted by metrics.file_reads; empty for every other adapter.
+    reads: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -86,10 +93,17 @@ class AgentConfig:
     effort: str | None = None
     prompt_variant: str = "default"
     options: dict = field(default_factory=dict, hash=False, compare=False)
+    tier: str | None = field(default=None, compare=False)    # as declared; see effective_tier
 
     def key(self) -> dict:
+        # The tier is a spending label, not part of what the agent is: it stays out of the key (and the id).
         return {"id": self.id, "adapter": self.adapter, "model": self.model, "effort": self.effort,
                 "prompt_variant": self.prompt_variant}
+
+    @property
+    def effective_tier(self) -> str:
+        """The declared tier, or "frontier" when it is missing or not one of TIERS (fail closed)."""
+        return self.tier if self.tier in TIERS else "frontier"
 
 
 @dataclass

@@ -1,26 +1,34 @@
-# Agent configurations: id -> adapter, model, effort, prompt_variant (+ adapter options).
+# Agent configurations: id -> adapter, tier, model, effort, prompt_variant (+ adapter options).
 # The id is what experiments and records refer to. See cdbench/agents/__init__.py.
+#
+# tier = synthetic | open | cheap | standard | frontier. `cdb run` refuses any experiment that would run a
+# frontier-tier episode unless --allow-frontier is passed. A missing or unknown tier counts as frontier.
 
 # ---- Claude Code (verified: `claude -p` with a subscription login) -----------------------------------
 [agents.cc-haiku]
 adapter = "claude_code"
+tier = "cheap"
 model = "claude-haiku-5-5"
 
 [agents.cc-sonnet]
 adapter = "claude_code"
+tier = "standard"
 model = "claude-sonnet-5-5"
 
 [agents.cc-opus]
 adapter = "claude_code"
+tier = "frontier"
 model = "claude-opus-5-5"
 
 [agents.cc-fable]
 adapter = "claude_code"
+tier = "frontier"
 model = "claude-fable-5-2"
 
 # The same author told that the codebase is long-lived and will be extended by others.
 [agents.cc-sonnet-maintained]
 adapter = "claude_code"
+tier = "standard"
 model = "claude-sonnet-5-5"
 prompt_variant = "maintained"
 
@@ -28,29 +36,85 @@ prompt_variant = "maintained"
 # Cost is computed from configs/prices.toml; add a price entry for the model or cost_source will be "none".
 [agents.codex-default]
 adapter = "codex"
+tier = "frontier"
 model = "gpt-6.1-sol"
+
+# ---- Reference loop over an OpenAI-compatible endpoint (cdbench/agents/loop.py) ------------------------
+# TEMPLATES. Each `model` value is an example: it must be a model the endpoint actually serves
+# (`ollama list`, `curl $BASE_URL/models`). No price entries exist for these, so cost_source is "none"
+# and the cost cap is not enforced; turns, tokens and the wall clock still are.
+# Tools run in a per-episode container from the grader image (`cdb grader build`) with no network;
+# set exec = "local" to run them on the host instead (recorded in harness_version).
+
+# Ollama on this machine: `ollama pull <model>` first. No key.
+[agents.loop-ollama]
+adapter = "loop"
+tier = "open"
+model = "qwen3-coder:30b"
+base_url = "http://localhost:11434/v1"
+api_key_env = ""
+temperature = 0
+max_steps = 100
+request_timeout_s = 600
+command_timeout_s = 120
+observation_chars = 12000
+exec = "docker"
+
+# OpenRouter: export OPENROUTER_API_KEY=... (the key is read from the environment, never stored).
+[agents.loop-openrouter]
+adapter = "loop"
+tier = "open"
+model = "qwen/qwen3-coder"
+base_url = "https://openrouter.ai/api/v1"
+api_key_env = "OPENROUTER_API_KEY"
+temperature = 0
+max_steps = 100
+request_timeout_s = 600
+command_timeout_s = 120
+observation_chars = 12000
+exec = "docker"
+# [agents.loop-openrouter.extra_body]          # passed through into every request body
+# provider = { order = ["SomeProvider"], allow_fallbacks = false }
+
+# vLLM: `vllm serve <model> --enable-auto-tool-choice --tool-call-parser <parser>` (tool calls need both).
+[agents.loop-vllm]
+adapter = "loop"
+tier = "open"
+model = "Qwen/Qwen3-Coder-30B-A3B-Instruct"
+base_url = "http://localhost:8000/v1"
+api_key_env = ""
+temperature = 0
+max_steps = 100
+request_timeout_s = 600
+command_timeout_s = 120
+observation_chars = 12000
+exec = "docker"
 
 # ---- Scripted (synthetic, free; for plumbing tests) ------------------------------------------------------
 # Applies the clean anchor of the attempted checkpoint.
 [agents.scripted-clean]
 adapter = "scripted"
+tier = "synthetic"
 anchor = "clean"
 mode = "apply"
 
 # Applies the awful anchor of the attempted checkpoint.
 [agents.scripted-awful]
 adapter = "scripted"
+tier = "synthetic"
 anchor = "awful"
 mode = "apply"
 
 # Applies the previous checkpoint's clean anchor: the stage fails, earlier stages still pass.
 [agents.scripted-fail]
 adapter = "scripted"
+tier = "synthetic"
 anchor = "clean"
 mode = "previous"
 
 # ---- Example: any CLI agent through the command adapter -----------------------------------------------
 # [agents.my-agent]
 # adapter = "command"
+# tier = "cheap"
 # model = "my-model"
 # command = "my-agent --cwd {workspace} --prompt-file {prompt_file} --usage-out {usage_file}"

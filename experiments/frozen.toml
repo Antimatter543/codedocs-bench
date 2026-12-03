@@ -1,3 +1,6 @@
+# Spends on: cc-haiku (cheap) as scribe and probe. The repomap scribe is the noop adapter (free).
+# No frontier agent: runs without --allow-frontier.
+#
 # Context track, controlled (DESIGN.md 3.4): the code is frozen at an anchor and only the context varies.
 #
 # For each attempted stage s and scheme X:
@@ -22,8 +25,8 @@ max_cost_usd = 5.0
 effort_cap = 2000000
 
 [frozen]
-scribe = "cc-sonnet"
-probe = "cc-sonnet"
+scribe = "cc-haiku"                # or a loop-* agent (open models)
+probe = "cc-haiku"                 # for scored runs: the probe calibration picked
 schemes = ["none", "bare", "notes", "notes-discover", "minimal", "map-json", "adr", "repomap",
            "stale:notes", "stale:notes+precedence"]
 anchors = ["clean"]

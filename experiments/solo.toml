@@ -1,3 +1,6 @@
+# Spends on: authors cc-haiku (cheap), cc-sonnet and cc-sonnet-maintained (standard); no probe or scribe.
+# No frontier agent: runs without --allow-frontier.
+#
 # Solo (DESIGN.md 3.3): the author track of the probe protocol without the probes.
 # Cheaper; comparable to SlopCodeBench's setup. One chain of cold sessions per author and seed.
 

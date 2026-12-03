@@ -1,3 +1,6 @@
+# Spends on: cc-haiku (cheap) and loop-ollama (open, local; needs `ollama serve` with its model pulled).
+# No frontier agent: runs without --allow-frontier.
+#
 # Calibration (DESIGN.md 3.1): can the instrument see code quality at all?
 #
 # A fixed probe attempts stage k from the clean and the awful anchor of stage k-1, once per seed. A stage is
@@ -20,7 +23,9 @@ max_cost_usd = 5.0                 # passed to claude --max-budget-usd
 effort_cap = 2000000               # penalised effort for unclean runs is 2 x this (PAR-2)
 
 [calibrate]
-probes = ["cc-haiku", "cc-sonnet"] # candidate probes: pick the one with the clearest clean/awful gap
+# Candidate probes: pick the one with the clearest clean/awful gap. DESIGN.md recommends a mid-tier probe
+# for scored runs; add "cc-sonnet" (standard) here when calibrating for one.
+probes = ["cc-haiku", "loop-ollama"]
 anchors = ["clean", "awful"]
 # stages = [2, 3, 4]               # attempted checkpoints; default: every stage after the first
 scheme = "none"                    # calibration is about code, so no context scheme

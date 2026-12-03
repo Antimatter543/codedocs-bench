@@ -1,3 +1,5 @@
+# Spends on: nothing. scripted-clean (synthetic) is scribe and probe, plus the free noop scribe for repomap.
+#
 # Free, deterministic plumbing check on the fixture ladder: scripted agents, no model calls.
 #   cdb run experiments/smoke-mini.toml --sandbox local      # or with Docker after `cdb grader build`
 # Records are marked synthetic; analysis refuses them unless told otherwise.

@@ -1,3 +1,7 @@
+# Spends on: authors cc-haiku (cheap), cc-sonnet (standard), cc-opus and cc-fable (FRONTIER); probe cc-haiku
+# (cheap). Because of the two frontier authors, `cdb run` refuses this file unless --allow-frontier is passed
+# (or --agent-override replaces every agent with a cheaper one).
+#
 # Extensibility track (DESIGN.md 3.2): fork-and-probe.
 #
 # Each author model plays the whole ladder, one cold session per stage (the "solo curve"). After the
@@ -20,7 +24,7 @@ effort_cap = 2000000
 
 [probe]
 authors = ["cc-haiku", "cc-sonnet", "cc-opus", "cc-fable"]
-probe = "cc-sonnet"                # the fixed, mid-tier probe chosen in calibration
+probe = "cc-haiku"                 # the fixed probe; for scored runs, the mid-tier one calibration picked
 # probe_at = [1, 2, 3]             # fork after these author checkpoints; default: every one but the last
 probe_seeds = [0, 1]               # probes per fork
 scheme = "none"

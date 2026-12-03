@@ -316,11 +316,14 @@ def _rel_to_workspace(path: str, workspace: str) -> str:
 
 
 def file_reads(tool_calls, workspace: str) -> tuple[int, int, dict[str, int]]:
-    """(distinct files read, re-reads, reads per file) from Read tool calls."""
+    """(distinct files read, re-reads, reads per file) from Read tool calls, plus the paths an adapter lists in
+    ``ToolCall.reads`` (only the loop adapter does: cat/head/tail/sed -n targets of its shell commands)."""
     per_file: dict[str, int] = defaultdict(int)
     for call in tool_calls:
         if call.name == "Read" and call.input.get("file_path"):
             per_file[_rel_to_workspace(call.input["file_path"], workspace)] += 1
+        for path in getattr(call, "reads", None) or ():
+            per_file[_rel_to_workspace(path, workspace)] += 1
     rereads = sum(n - 1 for n in per_file.values() if n > 1)
     return len(per_file), rereads, dict(per_file)
 

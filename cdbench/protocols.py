@@ -310,7 +310,39 @@ def plan_summary(exp: Experiment) -> dict:
     by_agent = Counter(f"{n.role}:{n.agent.id}" for n in exp.nodes)
     return {"experiment": exp.name, "protocol": exp.protocol, "episodes": len(exp.nodes),
             "by_role": dict(sorted(by_role.items())), "by_agent": dict(sorted(by_agent.items())),
+            "spend": tier_counts(exp),
             "ladders": [ladder.id for ladder in exp.ladders], "notes": exp.notes}
+
+
+# ---------------------------------------------------------------------- spending guard
+
+def _tier_label(agent: AgentConfig) -> str:
+    if agent.tier is None:
+        return f"{agent.effective_tier} (no tier declared)"
+    if agent.tier != agent.effective_tier:
+        return f"{agent.effective_tier} (unknown tier {agent.tier!r})"
+    return agent.effective_tier
+
+
+def tier_counts(exp: Experiment) -> dict[str, dict]:
+    """Planned episodes per agent with its effective tier: {agent id: {"tier", "episodes"}}."""
+    counts = Counter(n.agent.id for n in exp.nodes)
+    agents = {n.agent.id: n.agent for n in exp.nodes}
+    return {aid: {"tier": _tier_label(agents[aid]), "episodes": counts[aid]} for aid in sorted(counts)}
+
+
+def frontier_refusal(exp: Experiment) -> str | None:
+    """Why this experiment may not run without --allow-frontier, or None if it spends on no frontier agent.
+    A missing or unknown tier counts as frontier."""
+    counts = Counter(n.agent.id for n in exp.nodes if n.agent.effective_tier == "frontier")
+    if not counts:
+        return None
+    agents = {n.agent.id: n.agent for n in exp.nodes}
+    parts = [f"{aid} (tier {_tier_label(agents[aid])}) would run {n} episode{'s' if n != 1 else ''}"
+             for aid, n in sorted(counts.items())]
+    return (f"experiment {exp.name} spends on frontier-tier agents: {'; '.join(parts)} "
+            f"({sum(counts.values())} of {len(exp.nodes)} planned episodes). Pass --allow-frontier to run them, "
+            "or --agent-override <agent> to use a cheaper one (`cdb agents` lists tiers).")
 
 
 # ---------------------------------------------------------------------- execution
@@ -382,9 +414,13 @@ def resolve_spec(node: Node, rc: RunContext, ids: dict[str, str]) -> EpisodeSpec
 
 
 def execute(exp: Experiment, *, jobs: int = 1, retry_errors: bool = False, keep_workspaces: bool = False,
-            workspace_root: Path | None = None, run_dir: Path | None = None, log=print) -> RunSummary:
+            workspace_root: Path | None = None, run_dir: Path | None = None, log=print,
+            allow_frontier: bool = False) -> RunSummary:
     if jobs < 1:
         raise ExperimentError("--jobs must be at least 1")
+    refusal = frontier_refusal(exp)
+    if refusal and not allow_frontier:     # before anything is written
+        raise ExperimentError("refusing to run: " + refusal)
     for ladder in exp.ladders:   # fail before writing anything if the grader cannot run
         Grader(ladder, exp.sandbox, manifest={}).preflight()
     if run_dir is not None:
