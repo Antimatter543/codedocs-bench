@@ -14,7 +14,6 @@ import json
 import shutil
 import subprocess
 from dataclasses import dataclass
-from functools import cached_property
 from pathlib import Path
 
 from ..ladder import Checkpoint, DepsReport
@@ -55,7 +54,6 @@ class RepoCheckpoint(Checkpoint):
 
 class RepoLadder:
     is_repo = True
-    source_kind = "repotask"
 
     def __init__(self, ladder_id: str):
         source_name, repository = split_ladder_id(ladder_id)
@@ -182,13 +180,6 @@ class RepoLadder:
             data[key] = int(proc.stdout.strip())
             atomic_write_json(cache, data)
         return data[key]
-
-    @cached_property
-    def default_reference(self) -> int:
-        valid = self.valid_indices()
-        if not valid:
-            raise RepoTaskError(f"{self.id}: no validated tasks; run `cdb repotask validate --repo {self.repository}`")
-        return min(valid, key=lambda k: (self.commit_date(k) or self.task(k).date, k))
 
 
 def graded_paths(paths: list[str], doc_globs) -> tuple[list[str], list[str]]:

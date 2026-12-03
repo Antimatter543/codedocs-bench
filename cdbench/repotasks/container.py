@@ -18,7 +18,6 @@ import shlex
 import shutil
 import subprocess
 import tarfile
-import tempfile
 import time
 import uuid
 from dataclasses import dataclass

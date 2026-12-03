@@ -30,7 +30,6 @@ from collections import defaultdict
 from pathlib import PurePosixPath
 
 WHOLE_COMMANDS = {"cat", "nl", "less", "more", "bat"}
-RANGE_COMMANDS = {"head", "tail", "sed"}
 WRAPPERS = {"cdb-exec"}
 _SHELL_WRAPPER = re.compile(r"^\s*(?:\S*/)?(?:ba|z|da)?sh\s+-l?c\s+(.+)$", re.S)
 _SED_RANGE = re.compile(r"^\s*(\d+)\s*(?:,\s*(\d+|\$)\s*)?p\s*$")

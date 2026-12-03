@@ -2,9 +2,11 @@
 #
 # Episodes: 2 repositories x up to 8 validated tasks x 5 arms x 2 seeds = up to 160 probe episodes, plus
 # 1 `notes` scribe per repository (2 model episodes) and 1 noop `repomap` scribe per task (16, free).
-# Cost: about 162 Codex episodes. In the four test episodes (docs/REPOTASKS.md, "Measured so far") a probe on these
-# repositories used 0.4-2.6 M input tokens (mostly cached) and 5-15 minutes, so budget roughly 160 x 1.5 M
-# input tokens and 160 x 10 min of wall time (about 27 hours at --jobs 1; --jobs 3 is safe on 12 cores and 32 GB).
+# Cost: about 162 Codex episodes. The four test episodes (codex-luna-host, one task per repository, docs/REPOTASKS.md
+# "Measured so far") each used 0.1-0.27 M input tokens (80-90% cached), 1.2-1.7 k output tokens, about one minute,
+# priced at $0.003-0.007 by the harness. codex-terra-host is a larger model and the pilot's tasks vary, so plan on
+# up to 10x that: about 160 x 2.5 M input tokens at most, and a few hours of wall time at --jobs 2. Grading adds
+# 2-10 minutes of container time per episode (the repository suite runs each time).
 # Disk: two environment images (3.1 + 2.7 GB) and ansible's setup-output volumes (about 2 GB), already built by
 # `cdb repotask pull`; each episode's container adds nothing that outlives it.
 #
