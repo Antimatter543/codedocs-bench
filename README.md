@@ -108,6 +108,30 @@ Each later checkpoint is tagged by the kind of change it makes (`additive`, `cro
 `scale`, `hardening`), so results can be read by change type. To write a ladder see
 [docs/LADDER_FORMAT.md](docs/LADDER_FORMAT.md); `cdb ladder validate <id>` checks it.
 
+## Real repositories
+
+The same pipeline runs on production-scale code. A repository task is a merged pull request from a real
+project: the commit it was based on, a problem statement, hidden tests that the reference change makes
+pass, and the project's own test suite, which must keep passing. The agent edits the repository on the
+host and runs the project's tests inside a no-network container through a wrapper command.
+
+| Source | Tasks | Repositories | Checked so far |
+|---|---|---|---|
+| AGENTbench (from "Evaluating AGENTS.md", arXiv 2602.11988) | 138, Python | 12 | smolagents (24,506 lines): 16 of 16 tasks valid; ansible (220,052 lines): 9 of 11 |
+
+```bash
+cdb repotask list                              # repositories, sizes, validation state
+cdb repotask pull huggingface_smolagents       # image + one-off dependency install
+cdb repotask validate --repo huggingface_smolagents
+cdb run experiments/repo-frozen-pilot.toml --dry-run
+```
+
+A task is used only after validation: the reference change passes the hidden tests twice, and no change
+fails them. Repository tasks run under the `frozen` protocol, with two extra arms: `dev` (the developers'
+own `AGENTS.md` or `CLAUDE.md`) and `thin` (all prose documentation removed). Every record carries the
+repository's size and the **read fraction**, the share of the code the agent read before its change. See
+[docs/REPOTASKS.md](docs/REPOTASKS.md).
+
 ## Context schemes
 
 | Scheme | What is left for the next agent |
@@ -121,6 +145,8 @@ Each later checkpoint is tagged by the kind of change it makes (`additive`, `cro
 | `adr` | An append-only decision log with reasons |
 | `repomap` | A symbol map regenerated from the code by a tool at every stage |
 | `stale:<scheme>` | Any scheme's docs, one stage behind the code |
+| `dev` | Repository tasks: the developers' own agent file, kept and placed in the prompt |
+| `thin` | Repository tasks: every `.md`/`.rst` file and `docs/` removed |
 
 `cdb schemes` lists them. A scheme is a TOML file with the prompts for the writer and the reader, the paths
 that count as docs, and optional tool hooks; point an experiment at your own file to test it.
@@ -147,12 +173,14 @@ difference" is reported as not detected. Definitions: [docs/METRICS.md](docs/MET
 DESIGN.md            what is measured, how, and why each choice was made
 PRIOR_ART.md         what exists already, verified, and what it means for this design
 RESULTS.md           what has actually been run, and what it showed
+HYPOTHESES.md        claims written down before the data that would settle them
 FUTURE.md            what was left out, and why
 docs/
   LADDER_FORMAT.md   the task format and authoring rules
   RECORD_SCHEMA.md   the run store and the per-episode record
   METRICS.md         formal definition of every metric
   RUNNER.md          the command line, adapters, schemes and known limits
+  REPOTASKS.md       real-repository tasks: how they are set up, validated and graded
   ORIGIN.md          the original voice-note brief
 cdbench/             the harness (runner, schemes, grading, analysis)
 ladders/             native ladders
@@ -165,8 +193,10 @@ tests/               the harness's own tests; no model calls
 ## Honest limits
 
 - The clean-versus-awful gap has to be shown per stage before the code-quality score means anything.
-- The ladders are small (hundreds of lines). Effects that only appear at tens of thousands of lines will not
-  show; the imported SlopCodeBench problems reach several thousand.
+- The ladders are small (hundreds of lines), and the first pilot found they mostly cannot see code quality
+  in token cost ([RESULTS.md](RESULTS.md)). Questions about scale need the repository tasks.
+- Repository tasks have no clean and awful anchors, so they test documentation schemes, not the
+  code-quality index. Two repositories are validated so far; a trend in size needs at least three.
 - Agent runs are noisy. Small experiments are labelled underpowered instead of being given a verdict.
 - Hidden tests are hidden from the agent at run time, but they are in this repository. Each file carries a
   canary string so that leakage into training data can be detected.

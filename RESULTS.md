@@ -116,6 +116,7 @@ most stages.
 
 - Any documentation scheme (`frozen` or `living` protocols).
 - The `probe` protocol: no model's own code has been scored.
-- Anything on a codebase over 700 lines. Real-repository support is being built; see
-  [PRIOR_ART.md](PRIOR_ART.md) section 4 for the task sources.
+- A documentation experiment on real repositories. The pipeline is built and validated
+  ([docs/REPOTASKS.md](docs/REPOTASKS.md)) and `experiments/repo-frozen-pilot.toml` was started on
+  3 Dec 2026; results will be added here.
 - The `loop` adapter against a real endpoint.
