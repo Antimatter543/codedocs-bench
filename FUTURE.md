@@ -33,6 +33,20 @@ Ideas that are deliberately not in this version. Each has a reason it was left o
 
 ## Scale and scope
 
+- **Production-scale repositories.** The native ladders top out near 750 lines and the imported problems
+  near 6,600. The hypotheses in [HYPOTHESES.md](HYPOTHESES.md) about documentation need codebases of tens
+  to hundreds of thousands of lines. The plan is to take tasks from a SWE-bench-style source (a real
+  repository at a commit, a task, hidden tests) and run the `frozen` protocol on them. Many tasks share one
+  repository, so one set of docs is amortised across them, and docs written at an older commit are naturally
+  stale at a newer one.
+- **The size dial.** The same task at several codebase sizes, so that size is a controlled variable and not
+  a property of whichever repository a task happens to come from. Two ways to build it:
+  - *Dial down a real repository:* remove packages the task and its tests do not depend on, and accept a
+    reduced version only if the hidden tests behave exactly as before with the reference fix. The filler
+    that remains is real code from the same project.
+  - *Dial up by composition:* place the task's program among other programs in one repository. Cheap, but
+    unrelated filler is easy for an agent to ignore, so it understates the effect.
+
 - **Longer ladders** (10–20 checkpoints) to fit a growth exponent with a usable interval.
 - **Other languages.** The test contract is already language-neutral (a command line); the static metrics
   and the `bare`/`repomap` tools are Python-only.
