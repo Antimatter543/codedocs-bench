@@ -332,6 +332,16 @@ def _shell_reads(command: str) -> list[str]:
             inner = []
         if len(inner) == 1:
             command = inner[0]
+    # Repository tasks: `cdb-exec <cmd>` / `cdb-exec '<shell line>'` runs the command in the task's container.
+    stripped = command.lstrip()
+    if stripped.startswith("cdb-exec "):
+        try:
+            rest = shlex.split(stripped[len("cdb-exec "):])
+        except ValueError:
+            rest = []
+        if len(rest) == 1:
+            return _shell_reads(rest[0])
+        command = shlex.join(rest)
     return shell_read_paths(command)
 
 

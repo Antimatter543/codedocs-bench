@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..util import canonical_json, sha256_text
-from .base import AgentConfig, AgentResult, Caps, ToolCall, compute_cost, run_process
+from .base import AgentConfig, AgentResult, Caps, ToolCall, agent_env, compute_cost, run_process
 
 ALLOWED_TOOLS = ["Read", "Edit", "Write", "Bash", "Glob", "Grep"]
 DISALLOWED_TOOLS = ["WebSearch", "WebFetch"]
@@ -185,8 +185,9 @@ def build_argv(config: AgentConfig, caps: Caps, executable: str = "claude") -> l
 
 
 class ClaudeCodeAdapter:
-    def __init__(self, config: AgentConfig, prices: dict | None = None):
+    def __init__(self, config: AgentConfig, prices: dict | None = None, context=None):
         self.config = config
+        self.context = context
         self.prices = prices or {}
         self.executable = str(config.options.get("executable", "claude"))
 
@@ -194,7 +195,8 @@ class ClaudeCodeAdapter:
         if shutil.which(self.executable) is None:
             return AgentResult(status="agent_error", status_detail=f"{self.executable!r} not found on PATH",
                                harness_version="claude-code unavailable")
-        env = {k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "ANTHROPIC_API_KEY")}
+        env = agent_env({k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "ANTHROPIC_API_KEY")},
+                        self.context)
         transcript = log_dir / "transcript.jsonl"
         stderr = log_dir / "agent.stderr"
         outcome = run_process(build_argv(self.config, caps, self.executable), cwd=workspace, stdin_text=prompt,

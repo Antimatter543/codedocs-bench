@@ -428,6 +428,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--image")
     p.set_defaults(func=cmd_grader_build)
 
+    from cdbench.repotasks.cli import register as register_repotasks
+    register_repotasks(sub)
     try:
         from cdbench.analysis.cli import register
     except ImportError:

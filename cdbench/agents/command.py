@@ -32,12 +32,13 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from .base import AgentConfig, AgentResult, Caps, ToolCall, compute_cost, run_process
+from .base import AgentConfig, AgentResult, Caps, ToolCall, agent_env, compute_cost, run_process
 
 
 class CommandAdapter:
-    def __init__(self, config: AgentConfig, prices: dict | None = None):
+    def __init__(self, config: AgentConfig, prices: dict | None = None, context=None):
         self.config = config
+        self.context = context
         self.prices = prices or {}
         template = config.options.get("command")
         if not template or not isinstance(template, str):
@@ -61,6 +62,7 @@ class CommandAdapter:
                                    harness_version="command")
             env = dict(os.environ)
             env.update(self.env)
+            env = agent_env(env, self.context)
             outcome = run_process(["/bin/sh", "-c", command], cwd=workspace, stdin_text=None,
                                   timeout_s=caps.timeout_s, stdout_path=log_dir / "transcript.jsonl",
                                   stderr_path=log_dir / "agent.stderr", env=env)

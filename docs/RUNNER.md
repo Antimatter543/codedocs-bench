@@ -25,6 +25,7 @@ uv venv .venv && uv pip install -e '.[dev]'     # runtime dependency: pyyaml onl
 | `cdb status <exp>` | Records by status and role, solved/clean/excluded counts, cost, schema problems, harness errors |
 | `cdb episode show <id-prefix>` | One record, its parent and side files |
 | `cdb grader build` | Build the grader image |
+| `cdb repotask list / show / pull / validate / cleanup` | Real-repository tasks (AGENTbench): list repositories and tasks, pull an image and build its environment, validate tasks (reference passes twice, no change fails). See docs/REPOTASKS.md |
 
 `cdb run` is resumable: an episode whose `record.json` exists is skipped, and stopping (Ctrl-C or SIGTERM)
 kills running agents and leaves no record for them. `--agent-override` swaps in one agent for every
@@ -44,6 +45,15 @@ Common fields: `name`, `protocol`, `ladders` (ids, or paths relative to the repo
 | `probe` | `authors`, `probe`, `probe_at`, `probe_seeds`, `scheme` | author chains, plus probes at k+1 forked from author episode k (output discarded) |
 | `frozen` | `scribe`, `probe`, `schemes`, `anchors`, `stages`, `scribe_seed` | scribe on anchor[s-1] per scheme, probe at s from its output; `none`/`bare` have no scribe; `stale:X` reads code from anchor[s-1] and docs from X's scribe at s-2 |
 | `living` | `authors`, `schemes` | author chains under a scheme that reads and maintains its docs |
+
+Repository task sets (`ladders = ["agentbench:<repository>"]`) run only under `frozen`, with an optional
+`[repotasks]` table: `max_tasks` (first N validated tasks), `tasks` (ids or indices), `reference`
+(`"earliest"` or a task: where writer schemes' single scribe runs), `scribe_timeout_s` (the scribe's own
+wall-clock cap). Every chosen task must be validated first (`cdb repotask validate`). Arms: any scheme, plus
+`dev` (the developers' own agent files kept and injected) and `thin` (all prose removed); in every other arm
+the developers' `AGENTS.md`/`CLAUDE.md` and similar files are removed. `stale:` schemes are refused there (the
+single scribe already makes later tasks stale; see `context.stale_by_commits`). Example:
+`experiments/repo-frozen-pilot.toml`.
 
 `stale:` schemes are accepted only in `frozen`. A ladder flagged `needs_deps` (anchors import non-stdlib
 modules, or its tests need packages the grader image lacks) is refused with the reasons listed.
@@ -225,6 +235,7 @@ Everything in RECORD_SCHEMA.md is written exactly as specified. These fields are
 | `start_snapshot` | The tree the agent actually started from. It differs from `key.parent.snapshot` under `bare` (stripped) and `stale:` (docs swapped). `change`, `grade.entry` and `repo.loc_before` are measured against it, so stripping comments does not show up as the agent's churn |
 | `key.parent.docs_from` | Only on `stale:` readers: `{episode_id, snapshot}` the docs were taken from. Absent otherwise, so other keys (and ids) match the schema exactly |
 | `key.agent.adapter = "noop"` | Hook-only scribes (repomap) run no agent |
+| `effort.bytes_read`, `source_bytes`, `read_fraction`, `source_files_read` | How much of the start tree's own source the transcript shows being read (`cdbench/reads.py`); repository tasks add more fields, listed in RECORD_SCHEMA.md |
 | `context.reference_rot_entry` | Rot of the docs the agent was given, against the code it was given (what a stale reader faced). `reference_rot` stays as specified: the result snapshot |
 | `context.dead_refs` | Up to 20 dead references, so a rot number can be checked by eye |
 | `context.doc_valid`, `context.doc_problems` | The scheme's mechanical check of what the writer left (`map-json` schema, `minimal` 30-line limit, `adr` append-only); `null` when the scheme has none or the role does not write |

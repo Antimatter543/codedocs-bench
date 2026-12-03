@@ -1,0 +1,10 @@
+# The baseline where the AGENTS.md paper found documentation does help: every Markdown and reStructuredText
+# file and the top-level docs/ and doc/ directories removed from the tree the reader starts from (the developers'
+# agent context files go too). Code, comments and docstrings are untouched.
+id = "thin"
+description = "Every .md/.rst file and the docs/ directory removed: no prose documentation at all."
+doc_globs = []
+delivery = "discover"
+
+[hooks]
+transform = ["{python}", "-m", "cdbench.tools.thin", "{repo}"]

@@ -1,0 +1,16 @@
+# Repository tasks: the developers' own agent context file(s), kept and delivered the way `notes` delivers.
+# In every other arm the harness removes these files (AGENTS.md, CLAUDE.md, GEMINI.md, .cursorrules, ...).
+# On a native ladder, which has no such files, this scheme is the same as `none`.
+id = "dev"
+description = "The repository's own AGENTS.md / CLAUDE.md (developer-written), kept and injected."
+doc_globs = ["**/AGENTS.md", "**/CLAUDE.md", "**/GEMINI.md", "**/.cursorrules", "**/.windsurfrules",
+             ".github/copilot-instructions.md"]
+delivery = "inject"
+max_inject_tokens = 8000
+repo_context = "keep"
+
+reader_prompt = """
+## Notes from the project's developers
+
+The project's developers keep these notes for coding agents in the repository.
+"""

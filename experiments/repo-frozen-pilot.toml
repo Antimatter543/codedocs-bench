@@ -1,0 +1,49 @@
+# Spends on: codex-terra-host (cheap tier) as scribe and probe. NOT RUN YET. No frontier agent.
+#
+# Episodes: 2 repositories x up to 8 validated tasks x 5 arms x 2 seeds = up to 160 probe episodes, plus
+# 1 `notes` scribe per repository (2 model episodes) and 1 noop `repomap` scribe per task (16, free).
+# Cost: about 162 Codex episodes. The four test episodes (codex-luna-host, one task per repository, docs/REPOTASKS.md
+# "Measured so far") each used 0.1-0.27 M input tokens (80-90% cached), 1.2-1.7 k output tokens, about one minute,
+# priced at $0.003-0.007 by the harness. codex-terra-host is a larger model and the pilot's tasks vary, so plan on
+# up to 10x that: about 160 x 2.5 M input tokens at most, and a few hours of wall time at --jobs 2. Grading adds
+# 2-10 minutes of container time per episode (the repository suite runs each time).
+# Disk: two environment images (3.1 + 2.7 GB) and ansible's setup-output volumes (about 2 GB), already built by
+# `cdb repotask pull`; each episode's container adds nothing that outlives it.
+#
+# Before running:  cdb repotask pull <repo>; cdb repotask validate --repo <repo>   (for both repositories)
+#
+# Frozen protocol on real repositories (docs/REPOTASKS.md): each arm starts from the task's base commit.
+#   none     the developers' agent files (AGENTS.md, CLAUDE.md, ...) removed; README, docs/ and the rest stay
+#   dev      the developers' own agent files kept and injected (repositories without one equal `none`)
+#   notes    one scribe writes AGENTS.md at the reference commit (the earliest validated task's base); that
+#            file is laid over every task's base, so later tasks read docs that are stale by
+#            context.stale_by_commits commits / context.stale_by_days days
+#   repomap  generated from the code at each task's base (free, never stale); cut to 4000 tokens on large trees
+#   thin     every .md/.rst file and docs/ removed: no prose at all
+#
+# Sizes (lines of code in the task's base tree, own source files; `cdb repotask list`):
+#   huggingface_smolagents   24,506 lines,    73 code files  (under 50k)
+#   ansible_ansible         220,052 lines, 2,030 code files  (over 200k)
+# Two repositories: the report's size section will say that no trend in size can be read (it needs >= 3).
+
+name = "repo-frozen-pilot"
+protocol = "frozen"
+ladders = ["agentbench:huggingface_smolagents", "agentbench:ansible_ansible"]
+seeds = [0, 1]
+
+[caps]
+max_turns = 200
+timeout_s = 2400
+max_cost_usd = 5.0
+effort_cap = 0
+
+[repotasks]
+max_tasks = 8                 # the first 8 validated tasks of each repository, in task-index (date) order
+reference = "earliest"        # writer schemes document the earliest chosen task's base commit
+scribe_timeout_s = 3600       # a scribe reads a whole repository: larger wall-clock cap than the probes
+
+[frozen]
+scribe = "codex-terra-host"
+probe = "codex-terra-host"
+schemes = ["none", "dev", "notes", "repomap", "thin"]
+scribe_seed = 0

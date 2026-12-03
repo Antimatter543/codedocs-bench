@@ -62,9 +62,12 @@ SIGNALS: dict[str, Signal] = {s.name: s for s in [
     Signal("lines_changed", "lines changed", "lines", "count", None, 0.0),
     Signal("legacy_touch", "legacy touch", "fraction of prior lines", "count", None, 0.0),
     Signal("regressions", "regressions", "tests", "count", None, 0.0),
+    Signal("read_fraction", "read fraction", "fraction of source bytes", "count", None, 0.0),
+    Signal("files_read", "files read", "files", "count", None, 0.0),
 ]}
 COST_SIGNALS = ("effort", "dollars", "wall", "tool_calls")
 COUNT_SIGNALS = ("file_rereads", "lines_changed", "legacy_touch", "regressions")
+READ_SIGNALS = ("read_fraction", "files_read")    # H5: how much of the code the agent read (not penalised)
 
 
 def raw_value(rec: Record, name: str) -> float | None:
@@ -1061,7 +1064,7 @@ def context_track(records: Sequence[Record], pen: Penaliser, st: Settings) -> tu
                     for p in probes:
                         if p.scheme != scheme or base_of.get(p.episode_id) != base:
                             continue
-                        par = index.get(p.parent_episode or "")
+                        par = index.get(p.parent_episode or "") or index.get(p.docs_from_episode or "")
                         if par is not None and par.role == "scribe":
                             linked[(p.ladder, p.checkpoint)][par.episode_id] = par
                             n_direct += 1
@@ -1148,6 +1151,70 @@ def compare(records: Sequence[Record], pen: Penaliser, st: Settings, *, by: str,
 
 
 # ------------------------------------------------------------------------------- ladder annotations
+
+
+# ------------------------------------------------------------------------------------- size axis
+
+
+@dataclass
+class SizePoint:
+    """One repository and scheme, frozen protocol: probe cost against `none`, and how much code was read."""
+    ladder: str
+    scheme: str
+    loc: int | None                 # median lines of code in the probes' start trees
+    source_bytes: int | None
+    n_tasks: int
+    vs_none: ArmComparison | None   # probe effort scheme / none, paired by seed within each task
+    read_fraction: Estimate | None  # median over the scheme's probes
+    files_read: Estimate | None
+    stale_by_commits: float | None  # median, writer schemes only
+    stale_by_days: float | None
+
+
+@dataclass
+class SizeAxis:
+    points: list[SizePoint]
+    n_repositories: int
+    trend_readable: bool
+    statement: str
+
+
+def size_axis(records: Sequence[Record], pen: Penaliser, st: Settings) -> SizeAxis | None:
+    """Scheme saving and read fraction against repository size (frozen probes on repository task sets).
+
+    A repository is a ladder whose id is ``<source>:<repository>``. With fewer than three repositories no trend
+    in size can be read, whatever the intervals look like; the table is still given per repository.
+    """
+    probes = [r for r in records if r.protocol == "frozen" and r.role == "probe" and ":" in r.ladder]
+    if not probes:
+        return None
+    points: list[SizePoint] = []
+    for ladder in sorted({r.ladder for r in probes}):
+        mine = [r for r in probes if r.ladder == ladder]
+        idx = build_index(mine, lambda r: (r.ladder, r.checkpoint, r.agent_id), lambda r: r.scheme)
+        locs = sorted(r.loc_before for r in mine if r.loc_before)
+        sbytes = sorted(r.source_bytes for r in mine if r.source_bytes)
+        for scheme in sorted({r.scheme for r in mine}, key=lambda s: (s != "none", s)):
+            rs = [r for r in mine if r.scheme == scheme]
+            label = ("size", ladder, scheme)
+            fr = [r.read_fraction for r in rs if r.read_fraction is not None]
+            fl = [float(r.files_read) for r in rs if r.files_read is not None]
+            stale_c = sorted(float(r.stale_by_commits) for r in rs if r.stale_by_commits is not None)
+            stale_d = sorted(r.stale_by_days for r in rs if r.stale_by_days is not None)
+            points.append(SizePoint(
+                ladder, scheme, locs[len(locs) // 2] if locs else None, sbytes[len(sbytes) // 2] if sbytes else None,
+                len({r.checkpoint for r in rs}),
+                compare_arms(idx, scheme, "none", pen, st, f"{ladder} probe") if scheme != "none" else None,
+                _median_est(fr, st, label + ("rf",), "probes"), _median_est(fl, st, label + ("fl",), "probes"),
+                stale_c[len(stale_c) // 2] if stale_c else None, stale_d[len(stale_d) // 2] if stale_d else None))
+    n_repos = len({p.ladder for p in points})
+    readable = n_repos >= 3
+    statement = (f"{n_repos} repositories: enough points to look for a trend in size, though each point is one "
+                 f"repository and size is confounded with everything else that differs between them."
+                 if readable else
+                 f"Only {n_repos} repositor{'y' if n_repos == 1 else 'ies'}: no trend in repository size can be read "
+                 f"from fewer than 3. The rows below are per-repository results, not a size effect.")
+    return SizeAxis(points, n_repos, readable, statement)
 
 
 def load_ladder_kinds(paths: Iterable[str | Path]) -> tuple[dict[tuple[str, int], str], list[str]]:

@@ -19,6 +19,7 @@ Earlier paths win, so a user scheme can shadow a built-in of the same id.
     kind = "json-map" | "max-lines" | "append-only"
     path = "MODULE_MAP.json"
     max_lines = 30
+    repo_context = "remove"       # repository tasks only: "keep" leaves the developers' own agent context files
 
 ``stale:<id>`` (optionally ``stale:<id>+precedence``) is the same scheme with the reader seeing docs from
 one stage earlier than the code; ``+precedence`` adds one sentence saying the code wins.
@@ -65,6 +66,7 @@ class Scheme:
     precedence: bool = False
     base_id: str = ""
     source: str = ""
+    repo_context: str = "remove"          # repository tasks: "keep" leaves the developers' AGENTS.md etc. (dev)
 
     @property
     def has_writer(self) -> bool:
@@ -80,6 +82,8 @@ class Scheme:
     def sha(self) -> str:
         data = asdict(self)
         data.pop("source", None)
+        if data.get("repo_context") == "remove":      # the default: keeps hashes of older schemes unchanged
+            data.pop("repo_context")
         return sha256_text(canonical_json(data))[:16]
 
 
@@ -110,7 +114,7 @@ def parse_scheme_file(path: Path) -> Scheme:
 
 def scheme_from_dict(raw: dict, source: str = "") -> Scheme:
     allowed = {"id", "description", "doc_globs", "delivery", "writer_prompt", "reader_prompt",
-               "max_inject_tokens", "tool", "hooks", "validate"}
+               "max_inject_tokens", "tool", "hooks", "validate", "repo_context"}
     unknown = set(raw) - allowed
     if unknown:
         raise SchemeError(f"{source}: unknown scheme fields {sorted(unknown)}")
@@ -130,6 +134,9 @@ def scheme_from_dict(raw: dict, source: str = "") -> Scheme:
     if validate is not None:
         if validate.get("kind") not in VALIDATE_KINDS or not validate.get("path"):
             raise SchemeError(f"{source}: validate needs kind in {VALIDATE_KINDS} and a path")
+    repo_context = raw.get("repo_context", "remove")
+    if repo_context not in ("remove", "keep"):
+        raise SchemeError(f"{source}: repo_context must be 'remove' or 'keep'")
     globs = raw.get("doc_globs") or []
     if not isinstance(globs, list) or not all(isinstance(g, str) for g in globs):
         raise SchemeError(f"{source}: doc_globs must be a list of strings")
@@ -140,7 +147,7 @@ def scheme_from_dict(raw: dict, source: str = "") -> Scheme:
         max_inject_tokens=int(raw.get("max_inject_tokens", 8000)), tool=raw.get("tool") or None,
         post_stage=tuple(hooks["post_stage"]) if "post_stage" in hooks else None,
         transform=tuple(hooks["transform"]) if "transform" in hooks else None,
-        validate=dict(validate) if validate else None, base_id=sid, source=source,
+        validate=dict(validate) if validate else None, base_id=sid, source=source, repo_context=repo_context,
     )
 
 

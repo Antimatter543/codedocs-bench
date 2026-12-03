@@ -11,6 +11,7 @@ dependencies = ["pyyaml>=6"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-timeout>=2.3"]
+repotasks = ["pyarrow>=14"]          # only to convert the AGENTbench parquet file once (cdbench/repotasks)
 
 [project.scripts]
 cdb = "cdbench.cli:main"
