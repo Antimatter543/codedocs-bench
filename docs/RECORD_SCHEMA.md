@@ -147,3 +147,30 @@ An episode whose `record.json` exists is complete and is never re-run.
   `grade.solved`; they are graded only to confirm the scribe did not break the code (`regressions`).
 - **Line counts** count non-blank lines of files with a recognised source extension. Docs, tests the agent
   wrote for itself, and generated files are reported separately where the field says so.
+
+### Repository tasks (docs/REPOTASKS.md)
+
+Records of repository tasks follow the same schema with these differences and additions. All additions are
+optional: ladder records do not carry them, and analysis treats a missing field as "not applicable".
+
+| Field | Meaning |
+|---|---|
+| `key.ladder` | `"<source>:<repository>"`, e.g. `"agentbench:ansible_ansible"` |
+| `key.checkpoint` | The task's stable 1-based index within its repository (ordered by merge date) |
+| `key.task_id` | The source's task id, e.g. `"ansible_ansible-85487"` (repository tasks only, so ladder ids are unchanged) |
+| `key.parent` | `{"kind": "anchor", "anchor": "base", ...}`: the task's base commit; writer-scheme probes add `docs_from` (the scribe at the reference task) |
+| `grade.solved` | Every hidden test passes |
+| `grade.regressions` | Tests in the validated `must_keep` set that do not pass after the change (missing counts as not passing) |
+| `grade.entry` / `grade.exit` `.by_checkpoint` | `{"<k>": counts}` for the hidden tests at the base commit and after the change |
+| `grade.must_keep` | `{"entry": counts, "exit": counts}` for the must-keep set |
+| `grade.graded_files`, `grade.ungraded_files` | Files in the graded code-only patch; changed files left out of it (docs, scheme files, agent context files; first 50) |
+| `effort.bytes_read`, `effort.source_bytes`, `effort.read_fraction` | Bytes of the start tree's own source files the transcript shows being read (each line once), their total, and the ratio (null when there is no source). Also written for ladder episodes |
+| `effort.source_files_read` | Own source files with at least one line read |
+| `context.stale_by_commits`, `context.stale_by_days` | Distance from the commit the docs describe to this task's base; null when the arm has no docs |
+| `context.docs_from_checkpoint` | The task index whose base the docs were written on |
+| `context.doc_truncated` | `["map"]` when a generated doc was cut to its budget, `["injection"]` when the injected text was |
+| `environment.container` | `{"image", "name"}` of the agent's workspace container |
+
+Extra run files: `sizes/<start snapshot>.json` (loc and source bytes, computed once per start tree) and
+`grades/repo-<hash>.json` (grade cache keyed by environment, task and patch). Extra episode files:
+`graded.patch` (exactly what was applied), `results.json` (hidden and must-keep results).
