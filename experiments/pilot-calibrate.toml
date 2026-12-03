@@ -1,0 +1,22 @@
+# Pilot calibration: does a cheap probe pay more to extend the awful anchor than the clean one?
+#
+# Spends on: cc-haiku only (cheap tier).
+# Episodes: ladders x probes x anchors x stages x seeds = 1 x 1 x 2 x 4 x 3 = 24.
+# Three seeds is enough to see whether an effect is large; it is not enough to admit or reject a stage.
+#   cdb run experiments/pilot-calibrate.toml --dry-run
+
+name = "pilot-calibrate"
+protocol = "calibrate"
+ladders = ["stockroom"]
+seeds = [0, 1, 2]
+
+[caps]
+max_turns = 120
+timeout_s = 1500
+max_cost_usd = 2.0
+effort_cap = 2000000
+
+[calibrate]
+probes = ["cc-haiku"]
+anchors = ["clean", "awful"]
+scheme = "none"
