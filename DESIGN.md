@@ -263,8 +263,13 @@ copy-paste code the same feature edits a dozen places.
 
 ### Statistics
 
-- Geometric means for ratios, medians for raw costs, percentile bootstrap intervals (10,000 resamples)
-  resampling seeds within stages.
+- Geometric means for ratios, medians for raw costs, bootstrap intervals (10,000 resamples) resampling seeds
+  within stages. The interval is the *expanded* percentile bootstrap, not the plain one: in simulation the
+  plain interval covered the truth only about 82% of the time at a nominal 90% and admitted stages with no
+  real difference 13% of the time. The corrected one gives about 90% and 4% at n = 40. At n = 8 coverage is
+  still only about 86%, so small runs are labelled underpowered instead of being given a verdict.
+- A stage with no detected separation is called `insensitive` only if its interval rules out a ratio worth
+  caring about (default 1.2×). Otherwise it is `underpowered`, with the number of seeds needed.
 - Comparisons are paired by seed and stage wherever the design allows.
 - Every table states *n*. A difference whose interval includes "no difference" is reported as not detected.
 - `cdb power` takes observed variance and says how many seeds are needed to detect a given ratio.
