@@ -2,6 +2,7 @@ import json
 import os
 import stat
 import time
+from pathlib import Path
 
 import pytest
 
@@ -194,3 +195,31 @@ def test_codex_event_parser():
     assert [(c.name, c.input) for c in parsed["tool_calls"]] == [
         ("Bash", {"command": "ls"}), ("Edit", {"file_path": "a.py"}), ("Edit", {"file_path": "b.py"})]
     assert parsed["bad_lines"] == 1
+
+
+def test_codex_parser_on_real_streams():
+    """Streams captured from codex-cli 0.172.0 (gpt-6-luna), local paths scrubbed."""
+    fixtures = Path(__file__).parent / "fixtures"
+    ok = parse_codex_events((fixtures / "codex_stream_ok.jsonl").read_text().splitlines())
+    assert ok["bad_lines"] == 0 and not ok["errors"]
+    assert [call.name for call in ok["tool_calls"]] == ["Bash", "Bash", "Edit", "Bash"]
+    assert ok["items"] == 6 and ok["ok_edits"] == 1 and ok["failed_edits"] == 0
+    assert ok["input"] > ok["cached"] > 0 and ok["output"] > 0
+
+    blocked = parse_codex_events((fixtures / "codex_stream_sandbox_blocked.jsonl").read_text().splitlines())
+    assert blocked["failed_edits"] == 1 and blocked["ok_edits"] == 0
+
+
+def test_codex_refreshed_login_is_copied_back(tmp_path):
+    from cdbench.agents.codex import sync_refreshed_auth
+
+    real, run = tmp_path / "real.json", tmp_path / "run.json"
+    real.write_bytes(b"old")
+    run.write_bytes(b"old")
+    assert sync_refreshed_auth(run, real, b"old") is False          # nothing refreshed
+    run.write_bytes(b"new")
+    assert sync_refreshed_auth(run, real, b"old") is True and real.read_bytes() == b"new"
+    assert oct(real.stat().st_mode & 0o777) == "0o600"
+    real.write_bytes(b"someone-else")                              # the real file moved on: leave it alone
+    run.write_bytes(b"newer")
+    assert sync_refreshed_auth(run, real, b"new") is False and real.read_bytes() == b"someone-else"
