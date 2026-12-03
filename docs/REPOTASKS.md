@@ -143,7 +143,7 @@ states that no trend in size can be read.
 
 | Repository | Lines (own code, latest base) | Code files | Tasks | Valid | Image pulled | Env image (own layers) | Setup volumes |
 |---|---|---|---|---|---|---|---|
-| huggingface_smolagents | 24,506 | 73 | 16 | SMOL_VALID | 0.62 GB | 2.45 GB | 24 MB (`venv`) |
+| huggingface_smolagents | 24,506 | 73 | 16 | 16 | 0.62 GB | 2.45 GB | 24 MB (`venv`) |
 | ansible_ansible | 220,052 | 2,030 | 11 | 9 | 0.85 GB | 1.89 GB | 1.74 GB (`.ansible-venv`, `miniconda`) |
 
 The two invalid ansible tasks (85695, 85709) have an older repository runner that calls `ansible-test units`,
