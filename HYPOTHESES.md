@@ -95,9 +95,11 @@ tokens and the same way on outcome.
 - **Predicts:** on codebases of a few hundred lines, a probe spends *less* effort extending the awful anchor
   than the clean one (one file to read, rewritten wholesale), and ends clean *less* often.
 - **Would refute it:** with enough seeds the effort gap closes or reverses, or the clean rates turn out equal.
-- **Interim evidence:** `stockroom`, Haiku probe, 5 seeds per cell, 68 of 160 episodes complete. Effort on
-  the awful anchor was 0.5–0.65× the clean anchor at checkpoints 2–4. Clean results: 20/20 from the clean
-  anchor, 15/20 from the awful one. Not yet analysed with intervals.
+- **Interim evidence** ([RESULTS.md](RESULTS.md), pilot 1; 205 episodes, 5 seeds per cell, two ladders):
+  clean results from the clean anchor against the awful one were 40/40 against 35/40 for gpt-6.1-terra and
+  25/25 against 15/20 for Claude Haiku 5.5. Penalised effort on the awful anchor was at or below the clean
+  anchor on most stages (0.44–1.07×), and clearly above it on one (2.78×, driven by failures). Part of the
+  token gap is size: the awful anchors are 0.62–0.98× as long.
 - **Consequence if it holds:** raw token cost must not be the headline number. It would rank the awful code
   as better. The headline has to be cost per clean result.
 
