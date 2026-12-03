@@ -1,0 +1,26 @@
+# Calibration (DESIGN.md 3.1): can the instrument see code quality at all?
+#
+# A fixed probe attempts stage k from the clean and the awful anchor of stage k-1, once per seed. A stage is
+# admitted only if the awful anchor is reliably more expensive to extend and the probe usually solves the
+# stage from the clean anchor. Running two probes also shows which one separates the anchors best: that
+# probe becomes the fixed probe for the other protocols.
+#
+# Episodes: ladders x probes x anchors x stages x seeds = 2 x 2 x 2 x (stages per ladder) x 5.
+#   cdb run experiments/calibrate.toml --dry-run     # show the graph and counts first
+
+name = "calibrate"
+protocol = "calibrate"
+ladders = ["tillr", "stockroom"]
+seeds = [0, 1, 2, 3, 4]            # paired by seed: clean and awful episodes share seeds
+
+[caps]
+max_turns = 150
+timeout_s = 1800                   # wall clock per episode; the process group is killed after this
+max_cost_usd = 5.0                 # passed to claude --max-budget-usd
+effort_cap = 2000000               # penalised effort for unclean runs is 2 x this (PAR-2)
+
+[calibrate]
+probes = ["cc-haiku", "cc-sonnet"] # candidate probes: pick the one with the clearest clean/awful gap
+anchors = ["clean", "awful"]
+# stages = [2, 3, 4]               # attempted checkpoints; default: every stage after the first
+scheme = "none"                    # calibration is about code, so no context scheme

@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cdbench"
+version = "0.1.0"
+description = "codedocs-bench: measure code quality by what it costs a fresh agent to extend the code"
+requires-python = ">=3.11"
+dependencies = ["pyyaml>=6"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-timeout>=2.3"]
+
+[project.scripts]
+cdb = "cdbench.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["cdbench*"]
+
+[tool.setuptools.package-data]
+"cdbench.schemes" = ["builtin/*.toml"]
+"cdbench.prompts" = ["*.md"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# The fixture ladder's hidden tests live under tests/fixtures and must not be collected by the suite.
+norecursedirs = ["fixtures", ".venv", "vendor", "runs"]

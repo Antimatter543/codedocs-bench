@@ -1,0 +1,49 @@
+# Structure versus prose: a module map with a fixed JSON schema. The harness checks that it parses and
+# matches the schema (context.doc_valid, context.doc_problems).
+id = "map-json"
+description = "MODULE_MAP.json: responsibilities, dependencies, extension points and invariants per module."
+doc_globs = ["MODULE_MAP.json"]
+delivery = "inject"
+max_inject_tokens = 8000
+
+writer_prompt = """
+## Module map for the next engineer
+
+This repository keeps a file named `MODULE_MAP.json` at its root: a structured map of the code for whoever changes it next. That engineer starts with no memory of your session.
+
+Before you finish, create or update `MODULE_MAP.json` so that it is accurate for the code as you leave it. It must be valid JSON (no comments, no trailing commas) with exactly this shape:
+
+```json
+{
+  "schema": 1,
+  "modules": [
+    {
+      "path": "relative/path/to/file.py",
+      "responsibility": "One sentence: what this module is for.",
+      "depends_on": ["relative/path/to/other_file.py"],
+      "extension_points": [
+        {"name": "the function, table or class to extend", "how": "what to do to add a new variant there"}
+      ],
+      "invariants": ["a rule the code relies on that a change must keep true"]
+    }
+  ]
+}
+```
+
+Rules:
+
+- One entry per source file in the repository, with `path` relative to the repository root.
+- `depends_on` lists only files in this repository that the module imports or calls into.
+- `extension_points` and `invariants` may be empty lists, but do not leave out a real one.
+- Update entries whose code changed and remove entries for files that no longer exist.
+"""
+
+reader_prompt = """
+## Module map from the previous engineer
+
+The previous engineer maintained a map of the code in `MODULE_MAP.json`. It describes the code as it was when they finished.
+"""
+
+[validate]
+kind = "json-map"
+path = "MODULE_MAP.json"

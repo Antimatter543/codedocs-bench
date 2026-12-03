@@ -1,0 +1,18 @@
+# Solo (DESIGN.md 3.3): the author track of the probe protocol without the probes.
+# Cheaper; comparable to SlopCodeBench's setup. One chain of cold sessions per author and seed.
+
+name = "solo"
+protocol = "solo"
+ladders = ["tillr", "stockroom"]
+seeds = [0, 1, 2]
+
+[caps]
+max_turns = 150
+timeout_s = 1800
+max_cost_usd = 5.0
+effort_cap = 2000000
+
+[solo]
+# cc-sonnet-maintained is the same model told the codebase is long-lived (prompt_variant = "maintained").
+authors = ["cc-haiku", "cc-sonnet", "cc-sonnet-maintained"]
+scheme = "none"

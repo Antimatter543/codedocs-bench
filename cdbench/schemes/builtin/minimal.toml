@@ -1,0 +1,31 @@
+# "Less is more": at most 30 lines, only commands and constraints the code does not show.
+# The harness checks the line limit (context.doc_valid).
+id = "minimal"
+description = "AGENTS.md of at most 30 lines: commands and non-obvious constraints only."
+doc_globs = ["AGENTS.md"]
+delivery = "inject"
+max_inject_tokens = 1000
+
+writer_prompt = """
+## Notes for the next engineer
+
+This repository keeps a short file named `AGENTS.md` at its root for whoever changes this code next. That engineer starts with no memory of your session.
+
+Before you finish, create or update `AGENTS.md`. It must be at most 30 non-blank lines and contain only:
+
+- the exact commands to run the program and to check that it works, and
+- constraints that a newcomer could not see by reading the code and would be likely to get wrong.
+
+Do not describe what the code does or how it is organised; the code already shows that. Remove anything that is no longer true. If nothing qualifies, the file may be nearly empty.
+"""
+
+reader_prompt = """
+## Notes from the previous engineer
+
+The previous engineer left these notes in `AGENTS.md`. They describe the code as it was when they finished.
+"""
+
+[validate]
+kind = "max-lines"
+path = "AGENTS.md"
+max_lines = 30

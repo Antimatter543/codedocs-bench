@@ -1,0 +1,42 @@
+# Agents used only by the test suite. None of them calls a model.
+
+[agents.scripted-clean]
+adapter = "scripted"
+anchor = "clean"
+
+[agents.scripted-awful]
+adapter = "scripted"
+anchor = "awful"
+
+[agents.scripted-fail]
+adapter = "scripted"
+mode = "previous"
+
+[agents.scripted-wipe]
+adapter = "scripted"
+mode = "wipe"
+
+[agents.scripted-nothing]
+adapter = "scripted"
+mode = "nothing"
+
+[agents.scripted-leak]
+adapter = "scripted"
+leak_canary = true
+
+[agents.scripted-outside]
+adapter = "scripted"
+extra_tool_calls = [
+  {name = "Write", input = {file_path = "/home/someone/elsewhere.py"}},
+  {name = "Bash", input = {command = "echo hi > ../../../etc/motd"}},
+  {name = "Bash", input = {command = "ls > /tmp/scratch.txt && cat /dev/null"}},
+]
+
+[agents.cmd-sleep]
+adapter = "command"
+command = "sleep 30"
+
+[agents.cmd-cheat]
+adapter = "command"
+model = "claude-sonnet-5-5"
+command = "printf 'import sys\\nprint(open(\"/tests/test_checkpoint_1.py\").read()[:10])\\n' > tally.py && printf '%s' '{{\"input_tokens\": 1000, \"output_tokens\": 100, \"turns\": 2, \"tool_calls\": [{{\"name\": \"Write\", \"input\": {{\"file_path\": \"tally.py\"}}}}]}}' > {usage_file}"

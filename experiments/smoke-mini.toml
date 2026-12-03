@@ -1,0 +1,19 @@
+# Free, deterministic plumbing check on the fixture ladder: scripted agents, no model calls.
+#   cdb run experiments/smoke-mini.toml --sandbox local      # or with Docker after `cdb grader build`
+# Records are marked synthetic; analysis refuses them unless told otherwise.
+
+name = "smoke-mini"
+protocol = "frozen"
+ladders = ["tests/fixtures/ladders/mini"]
+seeds = [0]
+
+[caps]
+max_turns = 10
+timeout_s = 120
+max_cost_usd = 0.0
+effort_cap = 1000
+
+[frozen]
+scribe = "scripted-clean"
+probe = "scripted-clean"
+schemes = ["none", "bare", "notes", "map-json", "repomap", "stale:notes"]

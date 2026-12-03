@@ -1,0 +1,26 @@
+# Extensibility track (DESIGN.md 3.2): fork-and-probe.
+#
+# Each author model plays the whole ladder, one cold session per stage (the "solo curve"). After the
+# checkpoints in probe_at the harness forks: the fixed probe attempts the next stage from the author's
+# snapshot and its output is thrown away. Every probe therefore reads code that is 100% the author's.
+# Probe costs, normalised against the clean anchor from calibration, give each author's XI.
+#
+# Episodes per ladder: authors x seeds x (stages + len(probe_at) x len(probe_seeds)).
+
+name = "probe"
+protocol = "probe"
+ladders = ["tillr", "stockroom"]
+seeds = [0, 1, 2]                  # author chains
+
+[caps]
+max_turns = 150
+timeout_s = 1800
+max_cost_usd = 5.0
+effort_cap = 2000000
+
+[probe]
+authors = ["cc-haiku", "cc-sonnet", "cc-opus", "cc-fable"]
+probe = "cc-sonnet"                # the fixed, mid-tier probe chosen in calibration
+# probe_at = [1, 2, 3]             # fork after these author checkpoints; default: every one but the last
+probe_seeds = [0, 1]               # probes per fork
+scheme = "none"
