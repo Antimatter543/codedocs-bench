@@ -145,6 +145,38 @@ so it is the part we write. See [DESIGN.md](DESIGN.md).
 
 ---
 
+## 4. Real-repository task sources (surveyed 3 Dec 2026)
+
+The native ladders and the SlopCodeBench problems are too small to test whether documentation pays at
+scale (see [HYPOTHESES.md](HYPOTHESES.md)). These are the candidates for production-scale tasks. Sizes are
+estimates from GitHub language statistics; image sizes are compressed, from registry manifests.
+
+| Source | Tasks | Type | Repositories | Images | Cheap-model resolve rate |
+|---|---|---|---|---|---|
+| **AGENTbench** (from arXiv 2602.11988; HF `eth-sri/agentbench`, harness MIT, no licence on the data card) | 138, Python | Issue-linked PRs | 12, about 10–14 tasks each, each with a developer-written `AGENTS.md` or `CLAUDE.md`; roughly 27k to 300k+ lines | One per repository, 0.2–0.5 GB; about 4 GB in all | About half (GPT-5.1 mini 54.3%, Qwen3-30B 45.7%) |
+| **SWE-bench Pro V2** (HF `ScaleAI/SWE-bench_Pro`; tooling MIT) | 642; Go, Python, JS, TS | 273 feature, 246 bug, 119 refactor | 11, 38–82 tasks each, 2019–2025; roughly 65k to 2.2M lines | One per task, 0.7–5.4 GB | 16–40% on v1 (Haiku 4.5 39.5%, qwen3-coder-480b 38.7%) |
+| SWE-rebench | 860, Python, refreshed monthly | Issue fixes | About 65 repositories per window, so docs cannot be reused across tasks | One per task | 31–44% |
+| FeatureBench (arXiv 2602.10975) | 200, Python | Feature implementation | 24 | One per repository, 10–14 GB each | Too hard: 3–17% for small models |
+| SWE-Milestone (arXiv 2603.13428) | 98 milestones, 7 repositories | Multi-step evolution | navidrome, element-web, scikit-learn and others | About 115 images | 1–13% |
+| SWE-bench Verified | 500, Python | Bug fixes | 12 | One per task | Heavily exposed to training; skipped |
+| CodeScaleBench (Sourcegraph) | 370, 9 languages | Mixed, plus question answering | 40+, bucketed by size | Harbor | Reports aggregates only |
+
+**Choice.** AGENTbench first: it is small on disk, cheap models solve about half, the tasks are recent, and
+the developers' own context files give an extra arm for free. SWE-bench Pro next: it is the one with
+repositories that all exceed a 200k-token window and many feature tasks per repository.
+
+**Codebase size as the independent variable has not been done.** No agent benchmark was found that poses
+the same kind of task across sizes, and no published curve of agent cost or success against repository
+size. The nearest are CodeScaleBench (size buckets, aggregate results only), LongCodeBench (arXiv
+2505.07897; context varied from 32K to 1M tokens without an agent, where one model fell from 29% to 3%
+between 32K and 256K) and LoCoBench (synthetic code).
+
+**A result that bears on H1.** In the AGENTS.md study, LLM-written context files gave no gain on full
+repositories. With every `.md` file, the examples and `docs/` deleted, the same files helped by 2.7%.
+Documentation helped where the baseline was thin.
+
+---
+
 ## Unverified
 
 - Whether the SlopCodeBench runner can start a checkpoint from a foreign workspace. Its docs do not say.
