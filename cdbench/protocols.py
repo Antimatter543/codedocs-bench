@@ -13,7 +13,7 @@ Experiment file (see experiments/*.toml for commented examples):
     max_turns = 150
     timeout_s = 1800
     max_cost_usd = 5.0
-    effort_cap = 2000000
+    effort_cap = 0
     [<protocol>]                         # protocol-specific table, below
 
 Graph nodes have logical names; their episode ids are resolved lazily, because an episode's key holds its

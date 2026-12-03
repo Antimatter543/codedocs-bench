@@ -23,6 +23,7 @@ import io
 import json
 import keyword
 import re
+import shlex
 import sys
 import tokenize
 from collections import Counter, defaultdict
@@ -315,14 +316,41 @@ def _rel_to_workspace(path: str, workspace: str) -> str:
     return path.lstrip("./") if path.startswith("./") else path
 
 
+_SHELL_WRAPPER = re.compile(r"^\s*(?:\S*/)?(?:ba|z|da)?sh\s+-l?c\s+(.+)$", re.S)
+
+
+def _shell_reads(command: str) -> list[str]:
+    """Files a shell command reads with cat/head/tail/sed -n. Codex wraps every command as
+    ``/bin/sh -lc '<command>'``; the wrapper is removed first. Best effort, as shell_read_paths says."""
+    from .agents.loop import shell_read_paths  # late import: the adapter module imports this one
+
+    match = _SHELL_WRAPPER.match(command)
+    if match:
+        try:
+            inner = shlex.split(match.group(1))
+        except ValueError:
+            inner = []
+        if len(inner) == 1:
+            command = inner[0]
+    return shell_read_paths(command)
+
+
 def file_reads(tool_calls, workspace: str) -> tuple[int, int, dict[str, int]]:
-    """(distinct files read, re-reads, reads per file) from Read tool calls, plus the paths an adapter lists in
-    ``ToolCall.reads`` (only the loop adapter does: cat/head/tail/sed -n targets of its shell commands)."""
+    """(distinct files read, re-reads, reads per file).
+
+    Counts Read tool calls and the files that shell commands read with cat/head/tail/sed -n. Agents differ in
+    how they read (Claude Code may use Read or cat; Codex only has the shell), so counting only the Read tool
+    would report zero for an agent that happens to prefer the shell. An adapter that has already resolved
+    the paths of a command lists them in ``ToolCall.reads`` and is taken at its word.
+    """
     per_file: dict[str, int] = defaultdict(int)
     for call in tool_calls:
         if call.name == "Read" and call.input.get("file_path"):
             per_file[_rel_to_workspace(call.input["file_path"], workspace)] += 1
-        for path in getattr(call, "reads", None) or ():
+        listed = getattr(call, "reads", None)
+        if not listed and call.name == "Bash":
+            listed = _shell_reads(str((call.input or {}).get("command", "")))
+        for path in listed or ():
             per_file[_rel_to_workspace(path, workspace)] += 1
     rereads = sum(n - 1 for n in per_file.values() if n > 1)
     return len(per_file), rereads, dict(per_file)

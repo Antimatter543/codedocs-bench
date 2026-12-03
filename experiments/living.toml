@@ -15,7 +15,7 @@ seeds = [0, 1, 2]
 max_turns = 150
 timeout_s = 1800
 max_cost_usd = 5.0
-effort_cap = 2000000
+effort_cap = 0                     # 0: a failed run is charged 2 x the costliest clean run at its stage for that agent
 
 [living]
 authors = ["cc-sonnet"]

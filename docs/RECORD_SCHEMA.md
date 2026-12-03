@@ -130,16 +130,19 @@ An episode whose `record.json` exists is complete and is never re-run.
     "harness_version": "claude-code 2.1.335",
     "cdbench_version": "0.1.0",
     "ambient_fingerprint": "sha256 of the session's tool/skill/plugin lists",
-    "caps": {"max_turns": 150, "timeout_s": 1800, "max_cost_usd": 5.0, "effort_cap": 2000000}
+    "caps": {"max_turns": 150, "timeout_s": 1800, "max_cost_usd": 5.0, "effort_cap": 0}
   }
 }
 ```
 
 ### Notes
 
-- **`effort_cap`** is the per-stage cap used for penalised effort. A run that is not `clean` is charged
-  `2 × effort_cap` in aggregates. It is set per experiment and stored in every record so analysis never has
-  to guess it.
+- **`effort_cap`** sets the charge for a run that is not `clean`. With a positive value the charge is
+  `2 × effort_cap`. With `0` (the default) the charge is twice the costliest clean run at the same ladder,
+  checkpoint and agent, so the penalty scales with what success actually costs there. A fixed cap is easy to
+  get badly wrong: in the first real runs a clean episode cost 60k–155k effort, and the original fixed cap
+  of 2,000,000 made one failure weigh as much as 25–65 successes. The value is stored in every record so
+  analysis never has to guess it.
 - **Scribe episodes** (`role: "scribe"`) have `checkpoint` equal to the snapshot's stage and no meaningful
   `grade.solved`; they are graded only to confirm the scribe did not break the code (`regressions`).
 - **Line counts** count non-blank lines of files with a recognised source extension. Docs, tests the agent

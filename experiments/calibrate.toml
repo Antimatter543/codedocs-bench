@@ -20,7 +20,7 @@ seeds = [0, 1, 2, 3, 4]            # paired by seed: clean and awful episodes sh
 max_turns = 150
 timeout_s = 1800                   # wall clock per episode; the process group is killed after this
 max_cost_usd = 5.0                 # passed to claude --max-budget-usd
-effort_cap = 2000000               # penalised effort for unclean runs is 2 x this (PAR-2)
+effort_cap = 0                     # 0: a failed run is charged 2 x the costliest clean run at its stage for that agent
 
 [calibrate]
 # Candidate probes: pick the one with the clearest clean/awful gap. DESIGN.md recommends a mid-tier probe

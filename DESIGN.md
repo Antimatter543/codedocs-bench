@@ -240,9 +240,11 @@ copy-paste code the same feature edits a dozen places.
 
 ### Aggregates
 
-- **Penalised effort.** A run that does not end clean is charged twice the stage's effort cap (PAR-2, the
-  convention from solver competitions). This keeps failures in the average. Dropping them would reward
-  code so bad that the probe gives up quickly.
+- **Penalised effort.** A run that does not end clean is charged twice the costliest clean run at the same
+  stage for the same agent (PAR-2, the convention from solver competitions, with the cap taken from the data).
+  This keeps failures in the average. Dropping them would reward code so bad that the probe gives up quickly.
+  A fixed cap can be set instead, but the first real runs showed how easy it is to set one that lets a single
+  failure outweigh dozens of successes.
 - **Extension cost ratio (ECR)** for a snapshot at a stage: probe penalised effort on it ÷ probe penalised
   effort on the clean anchor. 1.0 means as extendable as the reference.
 - **Extensibility index (XI).** Where the snapshot falls between the anchors on a log scale:

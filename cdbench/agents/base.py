@@ -34,7 +34,7 @@ class Caps:
     max_turns: int = 150
     timeout_s: int = 1800
     max_cost_usd: float | None = 5.0
-    effort_cap: int = 2_000_000
+    effort_cap: int = 0                     # 0: failures are charged relative to clean runs, see from_dict
 
     def as_dict(self) -> dict:
         return {"max_turns": self.max_turns, "timeout_s": self.timeout_s,
@@ -47,7 +47,9 @@ class Caps:
         if unknown:
             raise ValueError(f"unknown caps: {sorted(unknown)}")
         caps = cls(**raw)
-        if caps.max_turns < 1 or caps.timeout_s < 1 or caps.effort_cap < 1:
+        # effort_cap = 0 means "no fixed cap": a failed run is then charged twice the costliest clean run at
+        # its stage for the same agent (see docs/METRICS.md, penalised effort).
+        if caps.max_turns < 1 or caps.timeout_s < 1 or caps.effort_cap < 0:
             raise ValueError("caps must be positive")
         return caps
 

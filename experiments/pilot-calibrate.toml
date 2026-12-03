@@ -3,20 +3,20 @@
 #
 # Pilot calibration: does a cheap probe pay more to extend the awful anchor than the clean one?
 #
-# Episodes: ladders x probes x anchors x stages x seeds = 1 x 2 x 2 x 4 x 3 = 48.
-# Three seeds is enough to see whether an effect is large. It is not enough to admit or reject a stage.
+# Episodes: ladders x probes x anchors x stages x seeds = 2 x 2 x 2 x 4 x 5 = 160.
+# Five seeds can show a large effect. It is not enough to settle a small one; the report says which.
 #   cdb run experiments/pilot-calibrate.toml --dry-run
 
 name = "pilot-calibrate"
 protocol = "calibrate"
-ladders = ["stockroom"]
-seeds = [0, 1, 2]
+ladders = ["stockroom", "tillr"]
+seeds = [0, 1, 2, 3, 4]
 
 [caps]
 max_turns = 120
 timeout_s = 1500
 max_cost_usd = 2.0
-effort_cap = 2000000
+effort_cap = 0                     # 0: a failed run is charged 2 x the costliest clean run at its stage for that agent
 
 [calibrate]
 probes = ["cc-haiku", "codex-luna-host"]
