@@ -19,7 +19,7 @@ def _part(name: str) -> str:
 
 
 def assemble(*, role: str, spec: str | None, entry_file: str, prompt_variant: str, reader_block: str,
-             writer_prompt: str) -> str:
+             writer_prompt: str, environment: str | None = None) -> str:
     if role == "scribe":
         if not writer_prompt.strip():
             raise ValueError("a scribe prompt needs the scheme's writer prompt")
@@ -30,7 +30,8 @@ def assemble(*, role: str, spec: str | None, entry_file: str, prompt_variant: st
     if reader_block.strip():
         parts.append(reader_block.strip())
     parts.append("## Task\n\n" + (spec or "").strip())
-    parts.append(_part("environment.md").format(entry_file=entry_file, entry_command=f"python3 {entry_file}"))
+    parts.append(environment.strip() if environment else
+                 _part("environment.md").format(entry_file=entry_file, entry_command=f"python3 {entry_file}"))
     if role == "author" and writer_prompt.strip():
         parts.append(writer_prompt.strip())
     return "\n\n".join(parts) + "\n"

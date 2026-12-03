@@ -166,6 +166,18 @@ class SnapshotStore:
             ))
         return DiffResult(files=files, patch=patch)
 
+    def patch(self, a: str | None, b: str, paths: list[str]) -> str:
+        """A binary-safe patch from a to b restricted to the given paths (applies with ``git apply --binary``)."""
+        if not paths:
+            return ""
+        out = []
+        for i in range(0, len(paths), 500):        # keep the command line bounded
+            chunk = paths[i:i + 500]
+            out.append(self._git(["diff", "--no-renames", "--no-ext-diff", "--no-color", "--binary", "--full-index",
+                                  a or EMPTY_TREE, b, "--", *[f":(literal){p}" for p in chunk]]).stdout
+                       .decode("utf-8", errors="surrogateescape"))
+        return "".join(out)
+
 
 def change_block(diff: DiffResult, loc_before: int, doc_globs, exclude_globs=()) -> dict:
     """The record's ``change`` block. Code = source-extension files not matching doc or excluded globs."""

@@ -115,6 +115,23 @@ class EpisodeContext:
     checkpoint: int = 0
     role: str = "author"
     scheme: Any = None
+    # Repository tasks: directories put first on the agent's PATH (the container wrapper lives there) and
+    # extra environment variables. Adapters that start a host process apply them with ``agent_env``.
+    path_prepend: tuple[str, ...] = ()
+    extra_env: dict = field(default_factory=dict)
+    # Repository tasks: the running workspace container, for adapters that execute commands themselves (loop).
+    container: Any = None
+
+
+def agent_env(env: dict[str, str], context: "EpisodeContext | None") -> dict[str, str]:
+    """``env`` with the episode's PATH additions and extra variables applied."""
+    if context is None:
+        return env
+    env = dict(env)
+    env.update({str(k): str(v) for k, v in (context.extra_env or {}).items()})
+    if context.path_prepend:
+        env["PATH"] = os.pathsep.join([*context.path_prepend, env.get("PATH", os.defpath)])
+    return env
 
 
 class Adapter(Protocol):

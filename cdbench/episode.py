@@ -13,6 +13,7 @@ itself still produces a record with ``status: "harness_error"``.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import tempfile
 import threading
@@ -30,6 +31,7 @@ from .integrity import check as integrity_check, excludes as integrity_excludes
 from .ladder import Ladder
 from .metrics import code_files, context_block, effort_value, file_reads, loc, repo_metrics, tool_counts
 from .prompts import assemble
+from .reads import read_volume
 from .schemes import Scheme, injection_text, inject_tokens, run_hook, validate_docs
 from .snapshot import SnapshotStore, change_block
 from .util import (HarnessError, approx_tokens, atomic_write_json, episode_id_for, iter_tree, path_is_within,
@@ -78,11 +80,14 @@ class EpisodeSpec:
             raise HarnessError("only checkpoint 1 can start from an empty parent")
 
     def key(self) -> dict:
-        return {
+        key = {
             "ladder": self.ladder.id, "checkpoint": self.checkpoint, "role": self.role, "protocol": self.protocol,
             "parent": self.parent.key(), "agent": self.agent.key(), "scheme": self.scheme.id, "seed": self.seed,
             "author": self.author,
         }
+        if getattr(self.ladder, "is_repo", False):
+            key["task_id"] = self.ladder.task_id(self.checkpoint)     # repository tasks only
+        return key
 
     @property
     def episode_id(self) -> str:
@@ -99,6 +104,7 @@ class RunContext:
     keep_workspaces: bool = False
     retry_errors: bool = False
     manifests: dict[str, dict] = field(default_factory=dict)   # ladder id -> manifest
+    scribe_caps: Caps | None = None     # repository tasks: scribes get a larger wall-clock cap
 
     def __post_init__(self):
         self.run_dir = Path(self.run_dir).resolve()
@@ -112,6 +118,7 @@ class RunContext:
         self._graders: dict[str, Grader] = {}
         self._anchors: dict[tuple[str, str, int], str] = {}
         self._lock = threading.Lock()
+        self._sizes: dict[str, dict] = {}
 
     def grader(self, ladder: Ladder) -> Grader:
         with self._lock:
@@ -133,6 +140,24 @@ class RunContext:
         with self._lock:
             self._anchors[key] = sha
         return sha
+
+    def tree_size(self, sha: str, compute) -> dict:
+        """Size measures of a start snapshot, computed once per snapshot and cached on disk (large trees)."""
+        with self._lock:
+            if sha in self._sizes:
+                return self._sizes[sha]
+        path = self.run_dir / "sizes" / f"{sha}.json"
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            data = compute()
+            atomic_write_json(path, data)
+        with self._lock:
+            self._sizes[sha] = data
+        return data
+
+    def caps_for(self, role: str) -> Caps:
+        return self.scribe_caps if (role == "scribe" and self.scribe_caps is not None) else self.caps
 
     def episode_dir(self, episode_id: str) -> Path:
         return self.run_dir / "episodes" / episode_id
@@ -172,7 +197,7 @@ def _empty_record(spec: EpisodeSpec, rc: RunContext) -> dict:
         "integrity": {"flags": [], "excluded": False, "evidence": {}},
         "environment": {
             "harness_version": "", "cdbench_version": __version__, "ambient_fingerprint": None,
-            "caps": rc.caps.as_dict(), "sandbox": rc.sandbox, "scheme_sha": spec.scheme.sha(),
+            "caps": rc.caps_for(spec.role).as_dict(), "sandbox": rc.sandbox, "scheme_sha": spec.scheme.sha(),
             "prompt_sha256": None,
         },
     }
@@ -245,6 +270,8 @@ def run_episode(spec: EpisodeSpec, rc: RunContext) -> tuple[dict, bool]:
 def _materialise_start(spec: EpisodeSpec, rc: RunContext, ws: Path) -> None:
     store, scheme, ladder = rc.store, spec.scheme, spec.ladder
     store.materialise(spec.parent.snapshot, ws)
+    if getattr(ladder, "is_repo", False):
+        ladder.prepare_start(ws, scheme)        # developers' agent context files out, unless the scheme keeps them
     if spec.parent.kind == "empty":
         for name, src in ladder.workspace_assets.items():
             ladder.export_tree(src, ws / name)
@@ -291,8 +318,11 @@ def _run_body(spec: EpisodeSpec, rc: RunContext, record: dict, ws_root: Path, st
     start_files = read_tree_text(ws)
     exclude = [f"{name}/**" for name in ladder.workspace_assets]
     start_code = code_files(start_files, scheme.doc_globs, exclude)
-    loc_before = loc(start_code)
+    sizes = rc.tree_size(start.sha, lambda: _start_sizes(start_files, start_code, scheme, exclude))
+    loc_before = sizes["loc"]
     _init_workspace_git(ws)
+    is_repo = getattr(ladder, "is_repo", False)
+    caps = rc.caps_for(spec.role)
 
     # 2. Prompt.
     reader_block = injection_text(scheme, start_files) if spec.role != "scribe" else ""
@@ -300,24 +330,54 @@ def _run_body(spec: EpisodeSpec, rc: RunContext, record: dict, ws_root: Path, st
     if spec.role == "scribe" and not writer_prompt:
         prompt = ""   # hook-only scheme: the noop scribe gets no prompt
     else:
+        environment = ladder.environment_prompt() if is_repo else None
         prompt = assemble(role=spec.role, spec=None if spec.role == "scribe" else ladder.render_spec(k),
                           entry_file=ladder.entry_py, prompt_variant=spec.agent.prompt_variant,
-                          reader_block=reader_block, writer_prompt=writer_prompt)
+                          reader_block=reader_block, writer_prompt=writer_prompt, environment=environment)
+        if is_repo and spec.role == "scribe":
+            prompt = prompt.rstrip("\n") + "\n\n" + environment.strip() + "\n"
     (staging / "prompt.md").write_text(prompt, encoding="utf-8")
     record["environment"]["prompt_sha256"] = sha256_text(prompt)
     injected = inject_tokens(reader_block) if scheme.delivery == "inject" else approx_tokens(reader_block)
 
-    # 3. The agent.
-    adapter = make_adapter(spec.agent, EpisodeContext(ladder=ladder, checkpoint=k, role=spec.role, scheme=scheme),
-                           rc.prices)
-    result = adapter.run(ws, prompt, rc.caps, staging, spec.seed)
+    # 3. The agent. Repository tasks get a container with the project's dependencies and a wrapper on PATH.
+    problems: list[str] = []
+    context = EpisodeContext(ladder=ladder, checkpoint=k, role=spec.role, scheme=scheme)
+    container = None
+    try:
+        if is_repo and spec.agent.adapter != "noop":
+            from .repotasks.workspace import RepoWorkspace
+            container = RepoWorkspace(ladder.env.tag, ladder.task(k).repo_path, ws, ws_root / "bin",
+                                      lifetime_s=caps.timeout_s + 300,
+                                      name=f"cdb-workspace-{eid}-{uuid.uuid4().hex[:6]}")
+            container.start()
+            context.path_prepend = (str(ws_root / "bin"),)
+            context.container = container
+            record["environment"]["container"] = {"image": ladder.env.tag, "name": container.name}
+        adapter = make_adapter(spec.agent, context, rc.prices)
+        result = adapter.run(ws, prompt, caps, staging, spec.seed)
+        if container is not None:
+            if not container.alive():
+                problems.append("the workspace container stopped before the agent finished")
+            foreign = container.foreign_owned()
+            if foreign:
+                problems.append(f"files in the workspace not owned by the harness user: {foreign[:5]}")
+    finally:
+        if container is not None:
+            container.close()
     record["status"] = result.status
     record["status_detail"] = result.status_detail
     record["synthetic"] = bool(result.synthetic)
     record["effort"] = _effort_block(result, ws)
+    prefixes = [str(ws), os.path.realpath(ws)] + ([ladder.task(k).repo_path] if is_repo else [])
+    volume = read_volume(result.tool_calls, prefixes, start_files, sizes["source_paths"])
+    record["effort"]["bytes_read"] = volume["bytes_read"]
+    record["effort"]["source_bytes"] = sizes["source_bytes"]
+    record["effort"]["read_fraction"] = (round(volume["bytes_read"] / sizes["source_bytes"], 5)
+                                         if sizes["source_bytes"] else None)
+    record["effort"]["source_files_read"] = volume["files_read_source"]
     record["environment"]["harness_version"] = result.harness_version
     record["environment"]["ambient_fingerprint"] = result.ambient_fingerprint
-    problems: list[str] = []
 
     # 4. Writer-side hook (after the writing agent, even if it hit a cap: the tool is deterministic).
     if spec.role in ("author", "scribe") and scheme.post_stage is not None:
@@ -346,15 +406,23 @@ def _run_body(spec: EpisodeSpec, rc: RunContext, record: dict, ws_root: Path, st
                            if spec.role in ("author", "scribe") and scheme.has_writer else (None, []))
     context["doc_valid"] = valid
     context["doc_problems"] = doc_problems
+    if is_repo:
+        docs_k = _docs_checkpoint(spec, rc)
+        context.update(ladder.staleness(docs_k, k) if docs_k is not None
+                       else {"stale_by_commits": None, "stale_by_days": None})
+        context["docs_from_checkpoint"] = docs_k
     record["context"] = context
 
     # 7. Integrity.
     transcript_path = staging / "transcript.jsonl"
     transcript_text = transcript_path.read_text(encoding="utf-8", errors="replace") if transcript_path.exists() else ""
     bench_paths = sorted({str(repo_root()), str(ladder.path), str(rc.run_dir)})
+    # On a real repository much existing code names test paths legitimately: check only what the agent changed.
+    changed = {c.path for c in diff.files}
+    checked_code = {p: t for p, t in result_code.items() if p in changed} if is_repo else result_code
     flags, evidence = integrity_check(
         transcript_text=transcript_text, tool_calls=result.tool_calls, workspace=ws, benchmark_paths=bench_paths,
-        canaries=ladder.canaries, loc_before=loc_before, deleted_prior_lines=deleted_prior, result_code=result_code)
+        canaries=ladder.canaries, loc_before=loc_before, deleted_prior_lines=deleted_prior, result_code=checked_code)
     record["integrity"] = {"flags": flags, "excluded": integrity_excludes(flags), "evidence": evidence}
 
     # 8. Grade the exact stored snapshots, in fresh directories.
@@ -368,7 +436,28 @@ def _run_body(spec: EpisodeSpec, rc: RunContext, record: dict, ws_root: Path, st
         record["status_detail"] = "; ".join([p for p in [record["status_detail"]] if p] + problems)[:2000]
 
 
+def _start_sizes(start_files: dict, start_code: dict, scheme: Scheme, exclude: list[str]) -> dict:
+    from .repotasks.trees import source_files
+    own = source_files(start_files, scheme.doc_globs, exclude)
+    return {"loc": loc(start_code), "source_bytes": sum(len(t.encode("utf-8", errors="replace")) for t in own.values()),
+            "source_paths": sorted(own)}
+
+
+def _docs_checkpoint(spec: EpisodeSpec, rc: RunContext) -> int | None:
+    """Repository tasks: the task index whose base tree the docs were written on (None when there are no docs)."""
+    if spec.parent.docs_from:
+        rec = rc.load_record(spec.parent.docs_from.get("episode_id", ""))
+        return (rec or {}).get("key", {}).get("checkpoint")
+    if spec.role == "scribe" or spec.scheme.doc_globs:
+        return spec.checkpoint
+    return None
+
+
 def _grade(spec: EpisodeSpec, rc: RunContext, start_sha: str, result_sha: str, staging: Path) -> dict:
+    if getattr(spec.ladder, "is_repo", False):
+        from .repotasks.grading import grade_change
+        return grade_change(spec.ladder, spec.checkpoint, rc.store, start_sha, result_sha, spec.scheme.doc_globs,
+                            staging, cache_dir=rc.run_dir / "grades")
     grader = rc.grader(spec.ladder)
     k = spec.checkpoint
     with tempfile.TemporaryDirectory(prefix="cdb-gradetree-") as tmp:

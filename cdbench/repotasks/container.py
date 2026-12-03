@@ -193,7 +193,7 @@ class DockerBox(Box):
         buf = io.BytesIO()
         with tarfile.open(fileobj=buf, mode="w") as tar:
             for rel, data in files.items():
-                raw = data.encode("utf-8") if isinstance(data, str) else data
+                raw = data.encode("utf-8", "surrogateescape") if isinstance(data, str) else data
                 info = tarfile.TarInfo(rel)
                 info.size = len(raw)
                 info.mode = 0o644
@@ -253,7 +253,7 @@ class LocalBox(Box):
             path = self.dir / rel
             path.parent.mkdir(parents=True, exist_ok=True)
             if isinstance(data, str):
-                path.write_text(data, encoding="utf-8")
+                path.write_bytes(data.encode("utf-8", "surrogateescape"))
             else:
                 path.write_bytes(data)
 

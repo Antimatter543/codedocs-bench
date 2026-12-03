@@ -91,11 +91,11 @@ def load_prices(path: Path | None = None) -> dict[str, dict]:
 
 def make_adapter(config: AgentConfig, context: EpisodeContext, prices: dict | None = None):
     if config.adapter == "claude_code":
-        return ClaudeCodeAdapter(config, prices)
+        return ClaudeCodeAdapter(config, prices, context)
     if config.adapter == "codex":
-        return CodexAdapter(config, prices)
+        return CodexAdapter(config, prices, context)
     if config.adapter == "command":
-        return CommandAdapter(config, prices)
+        return CommandAdapter(config, prices, context)
     if config.adapter == "scripted":
         return ScriptedAdapter(config, context)
     if config.adapter == "loop":

@@ -40,7 +40,7 @@ import tempfile
 from functools import lru_cache
 from pathlib import Path
 
-from .base import AgentConfig, AgentResult, Caps, ToolCall, compute_cost, run_process
+from .base import AgentConfig, AgentResult, Caps, ToolCall, agent_env, compute_cost, run_process
 
 
 @lru_cache(maxsize=1)
@@ -132,8 +132,9 @@ def sync_refreshed_auth(run_auth: Path, real_auth: Path, original: bytes) -> boo
 
 
 class CodexAdapter:
-    def __init__(self, config: AgentConfig, prices: dict | None = None):
+    def __init__(self, config: AgentConfig, prices: dict | None = None, context=None):
         self.config = config
+        self.context = context
         self.prices = prices or {}
         self.executable = str(config.options.get("executable", "codex"))
         self.sandbox = str(config.options.get("sandbox", "workspace-write"))
@@ -148,7 +149,7 @@ class CodexAdapter:
         original_auth: bytes | None = None
         source_home = Path(os.environ.get("CDB_CODEX_AUTH_HOME", Path.home() / ".codex"))
         try:
-            env = dict(os.environ)
+            env = agent_env(dict(os.environ), self.context)
             env["CODEX_HOME"] = str(home)
             if (source_home / "auth.json").is_file():
                 original_auth = (source_home / "auth.json").read_bytes()

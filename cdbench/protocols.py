@@ -47,7 +47,9 @@ PROTOCOL_TABLES = {
     "living": {"authors", "schemes"},
 }
 TOP_LEVEL = {"name", "protocol", "ladders", "seeds", "n_seeds", "sandbox", "scheme_paths", "agents_file", "caps",
-             "description"} | set(PROTOCOL_TABLES)
+             "description", "repotasks"} | set(PROTOCOL_TABLES)
+# [repotasks]: settings for ladders that are repository task sets ("agentbench:<repo>"), frozen protocol only.
+REPOTASK_FIELDS = {"max_tasks", "tasks", "reference", "scribe_timeout_s"}
 
 
 class ExperimentError(HarnessError):
@@ -95,6 +97,7 @@ class Experiment:
     nodes: list[Node] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     run_dir_override: Path | None = None
+    scribe_caps: Caps | None = None
 
     @property
     def run_dir(self) -> Path:
@@ -139,7 +142,10 @@ def experiment_from_dict(raw: dict, *, path: Path | None = None, agent_override:
     ladders = []
     for ladder_id in raw.get("ladders") or []:
         # A path-like entry ("tests/fixtures/ladders/mini") is relative to the repository root.
-        ladder = load_ladder(repo_root() / ladder_id if "/" in str(ladder_id) else ladder_id)
+        ladder = load_ladder(repo_root() / ladder_id if "/" in str(ladder_id) and ":" not in str(ladder_id)
+                             else ladder_id)
+        if getattr(ladder, "is_repo", False) and protocol != "frozen":
+            raise ExperimentError(f"{ladder.id}: repository task sets run only under the frozen protocol")
         if ladder.deps.needs_deps:
             raise ExperimentError(
                 f"ladder {ladder.id} needs packages the grader does not have ({'; '.join(ladder.deps.reasons[:3])}). "
@@ -156,6 +162,12 @@ def experiment_from_dict(raw: dict, *, path: Path | None = None, agent_override:
                      scheme_paths=[str((path.parent if path else Path.cwd()) / p) for p in raw.get("scheme_paths", [])])
     if exp.sandbox not in ("docker", "local"):
         raise ExperimentError("sandbox must be docker or local")
+    rt = raw.get("repotasks") or {}
+    bad = set(rt) - REPOTASK_FIELDS
+    if bad:
+        raise ExperimentError(f"[repotasks] has unknown fields {sorted(bad)}; allowed {sorted(REPOTASK_FIELDS)}")
+    if rt.get("scribe_timeout_s"):
+        exp.scribe_caps = Caps(**{**caps.as_dict(), "timeout_s": int(rt["scribe_timeout_s"])})
     plan(exp, table, agent_override)
     return exp
 
@@ -192,11 +204,42 @@ def plan(exp: Experiment, table: dict, agent_override: str | None) -> None:
         return resolved
 
     def stages(ladder: Ladder) -> list[int]:
+        if getattr(ladder, "is_repo", False):
+            return repo_stages(ladder)
         wanted = table.get("stages", list(range(2, ladder.n_checkpoints + 1)))
         for s in wanted:
             if not 2 <= s <= ladder.n_checkpoints:
                 raise ExperimentError(f"{ladder.id}: stage {s} out of range 2..{ladder.n_checkpoints}")
         return list(wanted)
+
+    rt = exp.raw.get("repotasks") or {}
+
+    def repo_stages(ladder) -> list[int]:
+        """Validated task indices: [repotasks] tasks (ids or indices), else the first max_tasks by date."""
+        valid = ladder.valid_indices()
+        if rt.get("tasks"):
+            wanted = []
+            for t in rt["tasks"]:
+                matches = [x.index for x in ladder.tasks if t in (x.index, x.id)]
+                if not matches:
+                    raise ExperimentError(f"{ladder.id}: no task {t!r}")
+                if matches[0] not in valid:
+                    raise ExperimentError(f"{ladder.id}: task {t!r} is not validated (`cdb repotask validate`)")
+                wanted.append(matches[0])
+            return wanted
+        if not valid:
+            raise ExperimentError(f"{ladder.id}: no validated tasks; run `cdb repotask validate --repo "
+                                  f"{ladder.repository}` first")
+        return valid[: int(rt.get("max_tasks", len(valid)))]
+
+    def repo_reference(ladder, chosen: list[int]) -> int:
+        ref = rt.get("reference", "earliest")
+        if ref == "earliest":
+            return min(chosen, key=lambda k: (ladder.commit_date(k) or ladder.task(k).date, k))
+        matches = [x.index for x in ladder.tasks if ref in (x.index, x.id)]
+        if not matches or matches[0] not in ladder.valid_indices():
+            raise ExperimentError(f"{ladder.id}: reference {ref!r} is not a validated task")
+        return matches[0]
 
     seeds = _seeds(exp.raw)
     nodes: list[Node] = []
@@ -272,6 +315,10 @@ def plan(exp: Experiment, table: dict, agent_override: str | None) -> None:
                     nodes.append(node)
                 return scribes[key]
 
+            if getattr(ladder, "is_repo", False):
+                nodes += _plan_repo_frozen(ladder, stages(ladder), schemes, scheme, seeds, scribe_agent, probe,
+                                           scribe_seed, repo_reference, exp)
+                continue
             for anchor in table.get("anchors", ["clean"]):
                 for s in stages(ladder):
                     if not ladder.has_anchor(anchor, s - 1):
@@ -299,6 +346,43 @@ def plan(exp: Experiment, table: dict, agent_override: str | None) -> None:
     if dupes:
         raise ExperimentError(f"duplicate episodes in plan (repeated seeds or agents?): {dupes[:3]}")
     exp.nodes = nodes
+
+
+def _plan_repo_frozen(ladder, chosen: list[int], scheme_names: list[str], scheme, seeds, scribe_agent, probe,
+                      scribe_seed: int, repo_reference, exp) -> list[Node]:
+    """Frozen protocol on a repository: one scribe per (scheme, reference commit), its docs laid over every
+    task's base tree. Hook-only schemes (repomap) cost nothing to regenerate, so they are generated per task and
+    stay as fresh as on a ladder."""
+    ref = repo_reference(ladder, chosen)
+    out: list[Node] = []
+    scribes: dict[tuple[str, int], Node] = {}
+
+    def scribe_node(base, k: int) -> Node:
+        if (base.id, k) not in scribes:
+            who = scribe_agent if base.writer_prompt else NOOP_AGENT
+            scribes[(base.id, k)] = Node(f"{ladder.id}/frozen/scribe/{base.id}/base/c{k}", ladder, k, "scribe",
+                                         "frozen", who, base, scribe_seed, parent=("anchor", "base"))
+            out.append(scribes[(base.id, k)])
+        return scribes[(base.id, k)]
+
+    for name in scheme_names:
+        sch = scheme(name)
+        if sch.stale_by:
+            raise ExperimentError(f"{name}: stale: is not defined for repository tasks (docs are already written "
+                                  "at one reference commit and laid over later tasks)")
+        for k in chosen:
+            if not sch.has_writer:
+                docs_from = None
+            elif sch.hook_only_writer:
+                docs_from = scribe_node(sch, k).name
+            else:
+                docs_from = scribe_node(sch, ref).name
+            for seed in seeds:
+                out.append(Node(f"{ladder.id}/frozen/{sch.id}/base/c{k}/s{seed}", ladder, k, "probe", "frozen", probe,
+                                sch, seed, parent=("anchor", "base"), docs_from=docs_from))
+    exp.notes.append(f"{ladder.id}: tasks {chosen}; writer schemes document task {ref}'s base commit "
+                     f"({ladder.task(ref).id})")
+    return out
 
 
 def _require(table: dict, key: str, protocol: str):
@@ -396,9 +480,9 @@ def resolve_spec(node: Node, rc: RunContext, ids: dict[str, str]) -> EpisodeSpec
     if kind == "empty":
         parent = ParentRef("empty")
     elif kind == "anchor":
-        parent = ParentRef("anchor", anchor=node.parent[1],
-                           snapshot=rc.anchor_snapshot(node.ladder, node.parent[1], node.checkpoint - 1
-                                                       if node.role != "scribe" else node.checkpoint))
+        at = node.checkpoint if (node.role == "scribe" or getattr(node.ladder, "is_repo", False)) \
+            else node.checkpoint - 1
+        parent = ParentRef("anchor", anchor=node.parent[1], snapshot=rc.anchor_snapshot(node.ladder, node.parent[1], at))
     else:
         rec = rc.load_record(ids.get(node.parent[1], ""))
         if not rec or not rec.get("result_snapshot"):
@@ -422,7 +506,10 @@ def execute(exp: Experiment, *, jobs: int = 1, retry_errors: bool = False, keep_
     if refusal and not allow_frontier:     # before anything is written
         raise ExperimentError("refusing to run: " + refusal)
     for ladder in exp.ladders:   # fail before writing anything if the grader cannot run
-        Grader(ladder, exp.sandbox, manifest={}).preflight()
+        if getattr(ladder, "is_repo", False):
+            ladder.preflight()
+        else:
+            Grader(ladder, exp.sandbox, manifest={}).preflight()
     if run_dir is not None:
         exp.run_dir_override = Path(run_dir).resolve()
     exp_run_dir = exp.run_dir
@@ -434,7 +521,7 @@ def execute(exp: Experiment, *, jobs: int = 1, retry_errors: bool = False, keep_
     write_experiment_json(exp)
     rc = RunContext(run_dir=exp_run_dir, caps=exp.caps, sandbox=exp.sandbox, prices=load_prices(),
                     workspace_root=workspace_root, keep_workspaces=keep_workspaces, retry_errors=retry_errors,
-                    manifests=manifests)
+                    manifests=manifests, scribe_caps=exp.scribe_caps)
 
     summary = RunSummary()
     by_name = {n.name: n for n in exp.nodes}

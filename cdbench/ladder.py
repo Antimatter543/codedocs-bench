@@ -371,7 +371,11 @@ def third_party_imports(tree: Path, extra_ok: set[str] | None = None) -> set[str
 
 
 def load_ladder(name_or_path: str | Path) -> Ladder:
-    """Load by path, or by name from the search path."""
+    """Load by path, or by name from the search path. ``<source>:<repository>`` loads repository tasks."""
+    from .repotasks import is_repo_ladder_id
+    if is_repo_ladder_id(str(name_or_path)):
+        from .repotasks.ladder import load_repo_ladder
+        return load_repo_ladder(str(name_or_path))
     candidate = Path(name_or_path).expanduser()
     if candidate.is_dir() and (candidate / "config.yaml").is_file():
         return Ladder(candidate)
