@@ -1,0 +1,30 @@
+# Spends on: codex-luna-host (cheap tier) as probe: 160 probe episodes. No frontier agent.
+#
+# The second probe for experiments/repo-frozen-pilot.toml. It deliberately keeps the same experiment name, so
+# it runs in the same directory (runs/repo-frozen-pilot) and reuses the scribe episodes already there: both
+# probes then read byte-identical docs. Only the probe differs, so only the 160 probe episodes are new.
+# Why: codex-terra-host solved all 160 tasks in every arm (RESULTS.md, pilot 2), so correctness could not
+# move. gpt-6-luna is weaker; this asks whether a weaker probe leans on documentation.
+# Analyse per probe: the two probes' records share the directory.
+
+name = "repo-frozen-pilot"
+protocol = "frozen"
+ladders = ["agentbench:huggingface_smolagents", "agentbench:ansible_ansible"]
+seeds = [0, 1]
+
+[caps]
+max_turns = 200
+timeout_s = 2400
+max_cost_usd = 5.0
+effort_cap = 0
+
+[repotasks]
+max_tasks = 8                 # the first 8 validated tasks of each repository, in task-index (date) order
+reference = "earliest"        # writer schemes document the earliest chosen task's base commit
+scribe_timeout_s = 3600       # a scribe reads a whole repository: larger wall-clock cap than the probes
+
+[frozen]
+scribe = "codex-terra-host"
+probe = "codex-luna-host"
+schemes = ["none", "dev", "notes", "repomap", "thin"]
+scribe_seed = 0
