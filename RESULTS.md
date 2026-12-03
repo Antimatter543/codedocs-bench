@@ -11,11 +11,13 @@ What has actually been run, and what it showed. Each entry says which hypothesis
 | On programs of a few hundred lines, does a probe pay more **tokens** to extend awful code? | No. It usually pays the same or less | Moderate: consistent across three probes, 5 seeds per cell |
 | Does it get the change **right** less often on awful code? | Yes, on some stages | Moderate overall, weak per stage |
 | Can the small ladders serve as the code-quality instrument? | Mostly not: 2 of 16 probe-stages admitted | — |
-| Does documentation help? | Not tested yet | — |
+| On real repositories of 24k and 220k lines, does any documentation arm make the next change cheaper? | No. None lowered effort; an agent-written notes file raised it 1.35× on the larger one | Moderate: 16 pairs per cell, one probe, two repositories |
+| Does a bigger repository cost more to change? | Not for these tasks: about the same effort at 9× the size, and about 10–20 KB of source read either way | Moderate |
+| Do docs change what the agent does? | Yes: with the notes file it followed the project's conventions (changelog entry in 16 of 16 runs against 2 of 16) | High for this one case |
 
-The practical conclusion is the one in [HYPOTHESES.md](HYPOTHESES.md): programs this small can be read whole
-for a few cents, so neither structure nor documentation has anything to save. The next experiments are on
-real repositories.
+Two pilots, one pattern: the agent does not read the codebase, it searches it. Small programs are cheap
+because they are small; large repositories are cheap because the agent opens a few files. Documentation
+had no reading to save in either case. Where it did act, it added work the hidden tests do not reward.
 
 ---
 
@@ -112,11 +114,114 @@ most stages.
 
 ---
 
+## Pilot 2: documentation arms on two real repositories (3–4 Dec 2026)
+
+**Bears on:** H1, H1b, H2, H5, H6. **Experiment:** `experiments/repo-frozen-pilot.toml`. **Data:**
+`runs/repo-frozen-pilot/` (not in git).
+
+### Setup
+
+- Tasks: merged pull requests from AGENTbench, validated here. 8 tasks from `smolagents` (24k lines, about
+  0.26M tokens of source) and 8 from `ansible` (220k lines, about 2.5M tokens).
+- Probe and scribe: `codex-terra-host` (gpt-6.1-terra). 2 seeds. Fresh session per episode.
+- Arms: `none`, `dev`, `notes`, `repomap`, `thin` (see [docs/REPOTASKS.md](docs/REPOTASKS.md)).
+- 160 probe episodes and 2 model scribes, $5.99 at list prices, all `completed`, none excluded.
+- The `notes` file for each repository was written once, at the earliest task's commit. For later tasks
+  it was stale by a median of 24 days on `smolagents` and 288 days (431 commits) on `ansible`.
+
+### Correctness was at the ceiling
+
+All 160 probe runs passed the hidden tests; 159 were clean (one regression). With every arm at 100%,
+this pilot can say nothing about documentation and correctness (H1b). Most tasks are graded by a single
+hidden test.
+
+### Effort against `none`
+
+Paired by seed within each task, 16 pairs per cell, 90% intervals. Above 1 means the arm cost more.
+
+| Arm | `smolagents` (24k lines) | `ansible` (220k lines) |
+|---|---|---|
+| `dev` | 1.19× [0.95, 1.48] (an 80-token `AGENTS.md`) | 0.96× [0.81, 1.14] (no such file: identical to `none`) |
+| `notes` | 1.00× [0.82, 1.22] | **1.35× [1.24, 1.46]** |
+| `repomap` | 1.07× [0.90, 1.28] | 1.08× [0.96, 1.22] |
+| `thin` | 1.10× [0.92, 1.33] | 0.93× [0.82, 1.06] |
+
+- **No arm lowered effort.** Seven of eight intervals include 1.
+- **The noise floor is visible.** `ansible` has no developer agent file at these commits, so its `dev` arm
+  is `none` run again: 0.96× [0.81, 1.14]. Differences under about 15% cannot be seen at this sample size.
+- **Removing all prose documentation changed nothing** (`thin`). The agent was not using the README or
+  `docs/` to begin with.
+- **`notes` on `ansible` cost 35% more**, and the transcripts show why.
+
+### Why the notes file cost more
+
+The scribe's 390-token file for `ansible` describes the layout, says how to run `ansible-test`, and says
+that user-facing changes need a changelog fragment. The probe did what it said.
+
+| `ansible` arm | Runs that added a changelog fragment |
+|---|---|
+| `notes` | 16 / 16 |
+| `none` | 2 / 16 |
+| `dev` (same as `none`) | 5 / 16 |
+| `repomap` | 5 / 16 |
+| `thin` | 1 / 16 |
+
+With the notes, the agent also wrote integration-test targets and ran the project's integration runner
+where the `none` agent ran one unit-test file. That is more complete work by the maintainers' standard,
+and the hidden tests give no credit for it. This matches the AGENTS.md study's finding (context files
+raise cost by about 20% with no gain in success) and shows the mechanism: the file adds requirements.
+
+### Reading did not scale with the repository
+
+| | `smolagents` | `ansible` |
+|---|---|---|
+| Source size | 1.0 MB | 10.2 MB |
+| Source read per run (median, `none`) | 10.5 KB | 20.7 KB |
+| Read fraction | 1.01% | 0.21% |
+| Effort (geometric mean, `none`) | 37,955 | 45,692 |
+
+- Nearly ten times the code cost about 20% more effort.
+- The agent finds its place with `rg` on a string from the problem statement, then reads a few line
+  ranges with `sed`. No arm changed the read fraction.
+- For comparison, the probes in pilot 1 spent 35,000–54,000 effort on programs of a few hundred lines.
+
+### What this says about the hypotheses
+
+- **H1 (docs need a codebase larger than the context window): not supported here.** Both repositories are
+  at or beyond the window, and no documentation arm helped. Exceeding the window did not force the agent
+  to read more, because it never tried to read the whole thing.
+- **H5 (read fraction is the mechanism):** neither effort nor read fraction fell in any arm, so the claim
+  was not put to a real test.
+- **H2 (docs carry what the code cannot say): supported in one case.** The only measurable effect of
+  documentation was a convention (the changelog fragment) that no amount of code search reveals.
+- **H6 (stale docs):** the `ansible` notes were 288 days stale and cost more, but the cost came from
+  following their instructions. Staleness and instruction-following are confounded in this design.
+
+### What it does not show
+
+- These are issue-style tasks whose problem statement contains a string to search for. Tasks where the
+  place to change cannot be found by search were not tested, and those are where a map should matter.
+- One probe, strong enough to solve everything. A weaker probe may lean on docs differently.
+- Two repositories, both Python. No trend in size can be read from two points.
+- The scribe spent 34–40 seconds and wrote under 500 tokens. A more thorough scribe was not tried.
+- The grade does not see convention compliance, so the one thing the docs demonstrably bought is not in
+  the score.
+- Read fraction is a lower bound: output of `rg` is not counted as reading.
+
+### What follows for the benchmark
+
+1. **Grade what docs can buy.** Add checks for project conventions (a changelog fragment, tests in the
+   right place) so that work the documentation causes is credited, not only charged.
+2. **Use tasks that search cannot localise.** Feature and cross-cutting tasks (SWE-bench Pro has 273
+   tagged as features) instead of issue fixes with an error string in the statement.
+3. **Get off the ceiling.** A weaker probe or harder tasks, so correctness can move.
+
+---
+
 ## Not yet run
 
 - Any documentation scheme (`frozen` or `living` protocols).
 - The `probe` protocol: no model's own code has been scored.
-- A documentation experiment on real repositories. The pipeline is built and validated
-  ([docs/REPOTASKS.md](docs/REPOTASKS.md)) and `experiments/repo-frozen-pilot.toml` was started on
-  3 Dec 2026; results will be added here.
+- Writer schemes other than `notes` on real repositories (`minimal`, `map-json`, `adr`).
+- More than two repositories, or any repository over 220k lines.
 - The `loop` adapter against a real endpoint.

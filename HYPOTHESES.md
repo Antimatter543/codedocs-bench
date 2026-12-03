@@ -25,7 +25,7 @@ fraction**: the share of the codebase an agent reads before it makes its change.
 
 ## H1. Documentation needs a codebase larger than the context window
 
-**Stated by:** Anti, 3 Dec 2026. **Status:** untested.
+**Stated by:** Anti, 3 Dec 2026. **Status:** interim, not supported so far.
 
 For documentation to be effective, the codebase has to exceed the model's context length. Below that, the
 agent can hold the whole system at once and a compressed description adds nothing.
@@ -37,6 +37,11 @@ agent can hold the whole system at once and a compressed description adds nothin
   no scheme helping even when the codebase is several times the window.
 - **Test:** the `frozen` protocol at several codebase sizes on the same task (the size dial in
   [FUTURE.md](FUTURE.md)), with one probe. Plot saving against size ÷ context window.
+- **Interim evidence** ([RESULTS.md](RESULTS.md), pilot 2): on repositories of about 0.26M and 2.5M tokens
+  of source, no documentation arm lowered effort, and one raised it. The premise failed before the
+  prediction could: exceeding the window did not make the agent read more. It read 10–20 KB of source on
+  both, located by search. The hypothesis may still hold for tasks that search cannot localise; those
+  have not been tried.
 
 ### H1a. The threshold is economic, and sits below the context window
 
@@ -68,7 +73,7 @@ overflows.
 
 ## H2. Documentation carries two kinds of information, and only one of them depends on size
 
-**Stated by:** Claude, 3 Dec 2026. **Status:** untested.
+**Stated by:** Claude, 3 Dec 2026. **Status:** interim (one supporting case).
 
 | Kind | Example | Predicted to help |
 |---|---|---|
@@ -81,6 +86,9 @@ overflows.
 - **Would refute it:** structural schemes help on small codebases, or intent schemes help no more on
   `reversal` stages than on `additive` ones.
 - **Test:** `frozen` protocol on the native ladders, results split by stage kind.
+- **Interim evidence** (pilot 2): the one measurable effect of a notes file on `ansible` was a convention
+  the code does not state. Agents added a changelog fragment in 16 of 16 runs with the notes and 2 of 16
+  without. The hidden tests do not grade it, so it appeared only as extra cost.
 
 ---
 
@@ -122,6 +130,8 @@ If structure and documentation both work by letting the agent skip reading, they
   in read fraction. Where read fraction does not fall, effort does not fall.
 - **Would refute it:** a scheme that saves effort without reducing how much is read (it would be helping in
   some other way, for example by preventing wrong turns).
+- **Pilot 2:** no arm changed effort downward or read fraction at all, so this was not tested. The
+  baseline read fraction was already 0.2–1%, which leaves little for any scheme to remove.
 
 ## H6. Stale documentation is worse than none, and more so as the codebase grows
 
