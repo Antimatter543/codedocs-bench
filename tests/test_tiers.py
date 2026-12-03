@@ -128,7 +128,8 @@ def test_shipped_experiments_use_cheap_probes_and_say_what_they_spend(name):
     raw["ladders"] = [str(MINI)]
     exp = experiment_from_dict(raw, sandbox="local")
     table = raw[raw["protocol"]]
-    cheap = lambda a: a == "cc-haiku" or a.startswith("loop-") or (name == "smoke-mini" and a == "scripted-clean")
+    tiers = {agent_id: agent.tier for agent_id, agent in exp.agents.items()}
+    cheap = lambda a: tiers.get(a) in ("cheap", "open") or (name == "smoke-mini" and tiers.get(a) == "synthetic")
     for key in ("probe", "scribe"):
         if key in table:
             assert cheap(table[key]), f"{name}: {key} = {table[key]}"
