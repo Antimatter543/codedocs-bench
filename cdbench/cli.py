@@ -168,15 +168,23 @@ def cmd_agents(args) -> int:
     from .agents import EXPERIMENTAL_ADAPTERS, default_agents_file, load_agents
 
     agents = load_agents(Path(args.agents_file) if args.agents_file else None)
+    from .protocols import _tier_label
+
     rows = []
     for agent in agents.values():
         note = EXPERIMENTAL_ADAPTERS.get(agent.adapter, "")
         if agent.adapter == "scripted":
             note = f"synthetic: {agent.options.get('mode', 'apply')} {agent.options.get('anchor', 'clean')}"
-        rows.append([agent.id, agent.adapter + (" (experimental)" if agent.adapter in EXPERIMENTAL_ADAPTERS else ""),
+        elif agent.adapter == "loop":
+            key = agent.options.get("api_key_env")
+            note = (f"{agent.options.get('base_url')} exec={agent.options.get('exec', 'docker')}"
+                    + (f" key=${key}" if key else ""))
+        rows.append([agent.id, _tier_label(agent),
+                     agent.adapter + (" (experimental)" if agent.adapter in EXPERIMENTAL_ADAPTERS else ""),
                      agent.model or "-", agent.effort or "-", agent.prompt_variant, note])
     print(f"# {args.agents_file or default_agents_file()}")
-    _print_table(rows, ["id", "adapter", "model", "effort", "variant", "note"])
+    _print_table(rows, ["id", "tier", "adapter", "model", "effort", "variant", "note"])
+    print("\n`cdb run` refuses frontier-tier agents (and any agent without a known tier) unless --allow-frontier.")
     return 0
 
 
@@ -196,12 +204,13 @@ def cmd_schemes(args) -> int:
 # ---------------------------------------------------------------------- run, status, episode
 
 def cmd_run(args) -> int:
-    from .protocols import execute, load_experiment, plan_summary
+    from .protocols import execute, frontier_refusal, load_experiment, plan_summary
 
     exp = load_experiment(Path(args.experiment), agent_override=args.agent_override, sandbox=args.sandbox)
     if args.run_dir:
         exp.run_dir_override = Path(args.run_dir).resolve()
     summary = plan_summary(exp)
+    refusal = frontier_refusal(exp)
     if args.dry_run:
         print(json.dumps(summary, indent=2))
         print()
@@ -209,8 +218,18 @@ def cmd_run(args) -> int:
             parent = node.parent[0] if node.parent[0] == "empty" else f"{node.parent[0]}:{node.parent[1]}"
             extra = f"  docs<-{node.docs_from}" if node.docs_from else ""
             print(f"{node.role:<7} c{node.checkpoint}  {node.name}  <- {parent}{extra}")
+        print()
+        _print_table([[aid, info["tier"], str(info["episodes"])] for aid, info in summary["spend"].items()],
+                     ["agent", "tier", "episodes"])
+        if refusal:
+            print("\nneeds --allow-frontier to run: " + refusal)
         return 0
+    if refusal and not args.allow_frontier:
+        print("error: refusing to run: " + refusal, file=sys.stderr)
+        return 2
     print(f"experiment {exp.name}: {summary['episodes']} episodes {summary['by_role']} -> {exp.run_dir}")
+    for aid, info in summary["spend"].items():
+        print(f"  {aid}: {info['episodes']} episodes, tier {info['tier']}")
     for note in exp.notes:
         print(f"note: {note}")
 
@@ -219,7 +238,8 @@ def cmd_run(args) -> int:
 
     signal.signal(signal.SIGTERM, on_term)
     result = execute(exp, jobs=args.jobs, retry_errors=args.retry_errors, keep_workspaces=args.keep_workspaces,
-                     workspace_root=Path(args.workspace_root) if args.workspace_root else None)
+                     workspace_root=Path(args.workspace_root) if args.workspace_root else None,
+                     allow_frontier=args.allow_frontier)
     print(f"\nran {result.ran}, skipped {result.skipped} already complete, blocked {len(result.blocked)}; "
           f"statuses {dict(result.statuses)}")
     if result.interrupted:
@@ -382,6 +402,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("experiment")
     p.add_argument("--dry-run", action="store_true", help="print the episode graph and counts; run nothing")
     p.add_argument("--agent-override", help="replace every agent (runs go to runs/<name>@<agent>)")
+    p.add_argument("--allow-frontier", action="store_true",
+                   help="allow episodes with frontier-tier agents (or agents with no known tier)")
     p.add_argument("--jobs", type=int, default=1)
     p.add_argument("--sandbox", choices=["docker", "local"])
     p.add_argument("--retry-errors", action="store_true", help="re-run episodes recorded as harness_error")

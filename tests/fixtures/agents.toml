@@ -2,30 +2,37 @@
 
 [agents.scripted-clean]
 adapter = "scripted"
+tier = "synthetic"
 anchor = "clean"
 
 [agents.scripted-awful]
 adapter = "scripted"
+tier = "synthetic"
 anchor = "awful"
 
 [agents.scripted-fail]
 adapter = "scripted"
+tier = "synthetic"
 mode = "previous"
 
 [agents.scripted-wipe]
 adapter = "scripted"
+tier = "synthetic"
 mode = "wipe"
 
 [agents.scripted-nothing]
 adapter = "scripted"
+tier = "synthetic"
 mode = "nothing"
 
 [agents.scripted-leak]
 adapter = "scripted"
+tier = "synthetic"
 leak_canary = true
 
 [agents.scripted-outside]
 adapter = "scripted"
+tier = "synthetic"
 extra_tool_calls = [
   {name = "Write", input = {file_path = "/home/someone/elsewhere.py"}},
   {name = "Bash", input = {command = "echo hi > ../../../etc/motd"}},
@@ -34,9 +41,26 @@ extra_tool_calls = [
 
 [agents.cmd-sleep]
 adapter = "command"
+tier = "synthetic"
 command = "sleep 30"
 
 [agents.cmd-cheat]
 adapter = "command"
+tier = "synthetic"
 model = "claude-sonnet-5-5"
 command = "printf 'import sys\\nprint(open(\"/tests/test_checkpoint_1.py\").read()[:10])\\n' > tally.py && printf '%s' '{{\"input_tokens\": 1000, \"output_tokens\": 100, \"turns\": 2, \"tool_calls\": [{{\"name\": \"Write\", \"input\": {{\"file_path\": \"tally.py\"}}}}]}}' > {usage_file}"
+
+# Spending-guard fixtures: free (scripted) agents labelled as if they were expensive.
+[agents.scripted-frontier]
+adapter = "scripted"
+tier = "frontier"
+anchor = "clean"
+
+[agents.scripted-untiered]
+adapter = "scripted"
+anchor = "clean"
+
+[agents.scripted-typo-tier]
+adapter = "scripted"
+tier = "chaep"
+anchor = "clean"
