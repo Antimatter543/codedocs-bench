@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import tempfile
 import threading
@@ -427,13 +428,25 @@ def _run_body(spec: EpisodeSpec, rc: RunContext, record: dict, ws_root: Path, st
     # 7. Integrity.
     transcript_path = staging / "transcript.jsonl"
     transcript_text = transcript_path.read_text(encoding="utf-8", errors="replace") if transcript_path.exists() else ""
-    bench_paths = sorted({str(repo_root()), str(ladder.path), str(rc.run_dir)})
+    bench_paths = {str(repo_root()), str(ladder.path), str(rc.run_dir)}
+    if is_repo:
+        from .repotasks import cache_root
+        bench_paths.add(str(cache_root()))       # the dataset (with reference patches) and validation logs
     # On a real repository much existing code names test paths legitimately: check only what the agent changed.
     changed = {c.path for c in diff.files}
     checked_code = {p: t for p, t in result_code.items() if p in changed} if is_repo else result_code
     flags, evidence = integrity_check(
-        transcript_text=transcript_text, tool_calls=result.tool_calls, workspace=ws, benchmark_paths=bench_paths,
-        canaries=ladder.canaries, loc_before=loc_before, deleted_prior_lines=deleted_prior, result_code=checked_code)
+        transcript_text=transcript_text, tool_calls=result.tool_calls, workspace=ws,
+        benchmark_paths=sorted(bench_paths), canaries=ladder.canaries, loc_before=loc_before,
+        deleted_prior_lines=deleted_prior, result_code=checked_code)
+    if is_repo:
+        # Agents on the host can reach Docker. Anything but cdb-exec could open the environment image, whose
+        # git history runs past the task's base commit (the reference change included).
+        direct = [c.input.get("command", "")[:300] for c in result.tool_calls if c.name == "Bash"
+                  and re.search(r"(^|[\s;&|(])(docker|podman)\s", c.input.get("command", "") or "")]
+        if direct:
+            flags.append("direct_container_access")
+            evidence["direct_container_access"] = direct[:5]
     record["integrity"] = {"flags": flags, "excluded": integrity_excludes(flags), "evidence": evidence}
 
     # 8. Grade the exact stored snapshots, in fresh directories.

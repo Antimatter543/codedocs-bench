@@ -39,7 +39,8 @@ json.dump({{"input_tokens": 100, "output_tokens": 10, "turns": 1, "tool_calls": 
 '''
 BREAK = '''import json, sys
 open("calc.py", "w").write("def add(a, b):\\n    return a + b\\n\\n\\ndef mul(a, b):\\n    return 0\\n")
-json.dump({"input_tokens": 50, "output_tokens": 5, "turns": 1}, open(sys.argv[1], "w"))
+json.dump({"input_tokens": 50, "output_tokens": 5, "turns": 1, "tool_calls": [
+    {"name": "Bash", "input": {"command": "docker run --rm img git log"}}]}, open(sys.argv[1], "w"))
 '''
 
 
@@ -209,6 +210,7 @@ def test_regression_and_no_change(toy, tmp_path):
     g = broke["agentbench:toy_calc/frozen/none/base/c1/s0"]["grade"]
     assert g["solved"] and g["regressions"] == 1 and not g["clean"]      # mul(2, 3) breaks; mul(0, 3) == 0 holds
     assert "tests/test_mul.py::test_mul" in g["failed_tests"]
+    assert broke["agentbench:toy_calc/frozen/none/base/c1/s0"]["integrity"]["flags"] == ["direct_container_access"]
     _, idle = _run(tmp_path, "scripted-nothing", ["none"])
     rec = idle["agentbench:toy_calc/frozen/none/base/c1/s0"]
     assert rec["grade"]["solved"] is False and rec["grade"]["regressions"] == 0 and rec["grade"]["graded_files"] == 0

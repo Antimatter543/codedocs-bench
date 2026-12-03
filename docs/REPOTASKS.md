@@ -163,6 +163,11 @@ Everything after that (environment, validation, workspace, grading, protocol, an
   setup that writes elsewhere inside tracked directories (an `.egg-info` beside the sources) is hidden from the
   agent's container by the bind mount but present when grading. No such case affected the two repositories used.
 - The agent cannot install packages (no network, read-only setup volumes).
+- The agent runs on the host and can reach Docker and the cache. Two integrity flags cover this (both exclude
+  the episode): `benchmark_path_in_transcript` now includes the cache directory (dataset with reference
+  patches, validation logs), and `direct_container_access` is set when a shell command runs `docker`/`podman`
+  itself rather than through `cdb-exec` (the environment image's git history runs past the task's base commit,
+  so it holds the reference change). The workspace container shows the agent's own `.git`, not the image's.
 - AGENTbench removed the whole `.github` directory; we remove only agent-facing files in it.
 - The read fraction is a transcript-based approximation (above).
 - The loop adapter (open models) still runs its tools on the host; it does not use the container's
