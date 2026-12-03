@@ -1,0 +1,34 @@
+# Intent is the one thing code cannot show: an append-only log of decisions and their reasons.
+# The harness checks that earlier lines survive (context.doc_valid).
+id = "adr"
+description = "DECISIONS.md: an append-only decision log with reasons."
+doc_globs = ["DECISIONS.md"]
+delivery = "inject"
+max_inject_tokens = 8000
+
+writer_prompt = """
+## Decision log
+
+This repository keeps `DECISIONS.md` at its root: an append-only log of design decisions, kept for whoever changes this code next. That engineer starts with no memory of your session.
+
+Before you finish, append one entry for each significant decision you made in this session (a structural choice, a trade-off, a convention you introduced or rejected). Use this form:
+
+```
+## <short title>
+Context: <the situation that forced a choice>
+Decision: <what you chose>
+Why: <the reason, including the alternatives you rejected>
+```
+
+Never edit or delete earlier entries. If you reverse an earlier decision, append a new entry that says so and why. If you made no decision worth recording, leave the file as it is (create it with the heading `# Decisions` if it does not exist).
+"""
+
+reader_prompt = """
+## Decision log from previous engineers
+
+Previous engineers recorded their design decisions in `DECISIONS.md`, oldest first.
+"""
+
+[validate]
+kind = "append-only"
+path = "DECISIONS.md"

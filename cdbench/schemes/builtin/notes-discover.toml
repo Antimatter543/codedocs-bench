@@ -1,0 +1,16 @@
+# Same file and writer instructions as `notes`, but the reader is told nothing: AGENTS.md is only on disk.
+# Isolates the delivery channel.
+id = "notes-discover"
+description = "The notes file, on disk only; the next agent is not told about it."
+doc_globs = ["AGENTS.md"]
+delivery = "discover"
+
+writer_prompt = """
+## Notes for the next engineer
+
+This repository keeps a file named `AGENTS.md` at its root: working notes for whoever changes this code next. That engineer starts with no memory of your session. The notes and the code are all they will have.
+
+Before you finish, create or update `AGENTS.md` so that it is accurate for the code as you leave it. Write what a capable engineer who is new to this code would need in order to make the next change quickly and without breaking anything. Remove anything that is no longer true. Keep it as short as it can be while still being useful.
+"""
+
+reader_prompt = ""

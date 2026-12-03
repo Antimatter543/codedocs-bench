@@ -1,0 +1,9 @@
+# The floor: comments and docstrings removed from the tree the reader starts from, behaviour unchanged
+# (cdbench.tools.strip verifies the AST). Shows what in-code commentary is worth.
+id = "bare"
+description = "The code with comments and docstrings stripped. The floor."
+doc_globs = []
+delivery = "discover"
+
+[hooks]
+transform = ["{python}", "-m", "cdbench.tools.strip", "{repo}"]

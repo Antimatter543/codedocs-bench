@@ -1,0 +1,19 @@
+# Context track, end to end (DESIGN.md 3.5): one model plays the whole ladder under a scheme that tells it
+# to maintain its docs. Each stage's agent reads the previous docs (reader side) and is asked to update them
+# (writer side); upkeep cost and drift emerge on their own. Less controlled than frozen (code and docs
+# co-vary), closer to real use. stale: schemes are not defined here (use the frozen protocol).
+
+name = "living"
+protocol = "living"
+ladders = ["tillr", "stockroom"]
+seeds = [0, 1, 2]
+
+[caps]
+max_turns = 150
+timeout_s = 1800
+max_cost_usd = 5.0
+effort_cap = 2000000
+
+[living]
+authors = ["cc-sonnet"]
+schemes = ["none", "notes", "minimal", "map-json", "adr", "repomap"]

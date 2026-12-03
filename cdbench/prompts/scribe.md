@@ -1,0 +1,1 @@
+You are working in a software repository, which is your current working directory. The program in it is complete and working. Do not change its behaviour or edit its code. Your only task is to leave context for the engineer who will change this code next, as described below. When you are done, stop.
