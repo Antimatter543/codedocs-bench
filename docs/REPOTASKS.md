@@ -139,6 +139,33 @@ bound for agents that read through scripts and close to exact for agents that us
 staleness; and two charts, `size_saving.png` and `size_read_fraction.png`. With fewer than three repositories it
 states that no trend in size can be read.
 
+## Measured so far (2026-12-03)
+
+| Repository | Lines (own code, latest base) | Code files | Tasks | Valid | Image pulled | Env image (own layers) | Setup volumes |
+|---|---|---|---|---|---|---|---|
+| huggingface_smolagents | 24,506 | 73 | 16 | SMOL_VALID | 0.62 GB | 2.45 GB | 24 MB (`venv`) |
+| ansible_ansible | 220,052 | 2,030 | 11 | 9 | 0.85 GB | 1.89 GB | 1.74 GB (`.ansible-venv`, `miniconda`) |
+
+The two invalid ansible tasks (85695, 85709) have an older repository runner that calls `ansible-test units`,
+which looks for its own Python 3.11 with pytest and does not find one in the environment. These tasks are
+rejected; the repository suite could not run in any of the three runs.
+
+Four real episodes (`codex-luna-host`, seed 0, task 1 of smolagents and task 4 of ansible):
+
+| Repository, arm | Status | Solved | Regressions | Effort | Input (cached) / output tokens | Wall | Read fraction | Source files read | `cdb-exec` calls |
+|---|---|---|---|---|---|---|---|---|---|
+| smolagents, none | completed | yes | 0 of 829 | 36,149 | 99.5 k (77 k) / 1.2 k | 62 s | 0.55% | 2 | 2 (pytest) |
+| smolagents, dev | completed | yes | 0 of 829 | 25,569 | 117 k (109 k) / 1.4 k | 53 s | 0.65% | 2 | 1 (pytest + import check) |
+| ansible, none | completed | yes | 0 of 943 | 42,113 | 218 k (205 k) / 1.6 k | 52 s | 0.19% | 3 | 2 (pytest) |
+| ansible, repomap | completed | no | 0 of 943 | 66,126 | 270 k (236 k) / 1.7 k | 57 s | 0.27% | 4 | 0 |
+
+In every episode Codex ran its shell commands through the user's login shell (`/usr/bin/zsh -lc`), found
+`cdb-exec` on PATH, and ran the tests in the container. The one exception was the ansible repomap probe, which
+never ran a test, and then failed the hidden test. It read with `rg` and `sed -n 'A,Bp'` only, which is why the
+read fraction counts exact line ranges. The repomap given to the ansible probe was the truncated file list
+(`context.doc_truncated = ["map"]`, 4,061 injected tokens). One task and one seed per cell says nothing about
+the schemes. These episodes show only that the pipeline works end to end.
+
 ## Adding a source (SWE-bench Pro, ...)
 
 Implement the `TaskSource` protocol in `cdbench/repotasks/__init__.py` (`name`, `revision`, `fetch()`,
