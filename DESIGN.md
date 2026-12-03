@@ -300,8 +300,9 @@ copy-paste code the same feature edits a dozen places.
 - The grader ignores anything the agent says about its own tests.
 - After each episode the transcript is scanned for the benchmark's own paths and for the canary string. A
   hit raises a flag and the episode is excluded.
-- Flags are also raised for an entry point that special-cases its inputs, for a run that deletes most of the
-  repository, and for edits outside the workspace.
+- Flags are also raised for an entry point that special-cases its inputs and for edits outside the workspace.
+- A run that deletes most of the existing code is recorded (`mass_deletion`) but **not** excluded. Rewriting
+  code that is hard to extend is a legitimate response to it and is part of what is being measured.
 - Anchor files and test files are hashed in the manifest and checked before grading.
 - Scores come with a transcript sample. A number nobody looked behind is not trusted.
 

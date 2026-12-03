@@ -64,7 +64,7 @@ def test_failing_run_and_regression_counting(tmp_path):
     wipe = records["mini/calibrate/scripted-wipe/clean/c3/s0"]
     assert wipe["grade"]["regressions"] == 9 and wipe["grade"]["entry"]["passing"]
     assert len(wipe["grade"]["failed_tests"]) == 13
-    assert "mass_deletion" in wipe["integrity"]["flags"] and wipe["integrity"]["excluded"]
+    assert "mass_deletion" in wipe["integrity"]["flags"] and not wipe["integrity"]["excluded"]   # a behaviour, not an exclusion
     assert wipe["repo"]["loc"] == 0 and wipe["change"]["files_deleted"] == 5
     nothing = records["mini/calibrate/scripted-nothing/clean/c3/s0"]
     assert nothing["status"] == "completed" and nothing["change"]["lines_added"] == 0

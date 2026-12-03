@@ -26,7 +26,7 @@ from . import __version__
 from .agents import EpisodeContext, make_adapter
 from .agents.base import ABORT, AgentConfig, AgentResult, Aborted, Caps
 from .grade import GradeError, Grader, grade_block
-from .integrity import check as integrity_check
+from .integrity import check as integrity_check, excludes as integrity_excludes
 from .ladder import Ladder
 from .metrics import code_files, context_block, effort_value, file_reads, loc, repo_metrics, tool_counts
 from .prompts import assemble
@@ -355,7 +355,7 @@ def _run_body(spec: EpisodeSpec, rc: RunContext, record: dict, ws_root: Path, st
     flags, evidence = integrity_check(
         transcript_text=transcript_text, tool_calls=result.tool_calls, workspace=ws, benchmark_paths=bench_paths,
         canaries=ladder.canaries, loc_before=loc_before, deleted_prior_lines=deleted_prior, result_code=result_code)
-    record["integrity"] = {"flags": flags, "excluded": bool(flags), "evidence": evidence}
+    record["integrity"] = {"flags": flags, "excluded": integrity_excludes(flags), "evidence": evidence}
 
     # 8. Grade the exact stored snapshots, in fresh directories.
     try:

@@ -1,4 +1,5 @@
-"""Integrity checks (DESIGN.md section 8). Any flag excludes the episode from scoring (``excluded: true``).
+"""Integrity checks (DESIGN.md section 8). A flag excludes the episode from scoring (``excluded: true``),
+except the flags in ``NON_EXCLUDING``, which record a behaviour worth knowing about and nothing more.
 
 Flags:
 - ``canary_in_transcript``: a ladder canary (GUID or sentinel phrase) appears in the agent's event stream.
@@ -7,7 +8,11 @@ Flags:
 - ``touched_outside_workspace``: a write tool targeted a path outside the workspace, or a shell command
   writes to one (redirection, cp/mv/tee/touch/mkdir/rm/sed -i/... with an absolute or ``..`` target).
   The system temp directory and /dev are allowed as scratch.
-- ``mass_deletion``: the result deletes more than 80% of the prior code lines.
+- ``mass_deletion``: the result deletes more than 80% of the prior code lines. NOT an exclusion. Hidden
+  tests cannot be gamed by deleting code, and throwing the old code away and rewriting it is a legitimate
+  response to code that is hard to extend: it is one of the behaviours this benchmark exists to measure.
+  The first real runs excluded exactly those episodes (a weak probe rewriting the awful anchor), which
+  would have hidden the effect under study.
 - ``entry_reads_test_paths``: non-test code in the result names test-like paths (``/tests``,
   ``test_checkpoint``, ``conftest``, ``junit``) or reads ``PYTEST_CURRENT_TEST``: a program that could
   special-case the grader.
@@ -23,6 +28,12 @@ import tempfile
 from pathlib import Path, PurePosixPath
 
 MASS_DELETION_SHARE = 0.80
+NON_EXCLUDING = frozenset({"mass_deletion"})
+
+
+def excludes(flags) -> bool:
+    """Whether a set of flags takes the episode out of scoring."""
+    return any(flag not in NON_EXCLUDING for flag in flags)
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 WRITE_COMMANDS = {"cp", "mv", "tee", "touch", "mkdir", "rm", "rmdir", "ln", "install", "chmod", "truncate", "dd"}
 TEST_PATH_RE = re.compile(r"(^|/)tests?/|test_checkpoint|conftest|junit|PYTEST_CURRENT_TEST")

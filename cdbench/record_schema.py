@@ -8,6 +8,7 @@ a few documented in docs/RUNNER.md); missing or mistyped schema fields are not.
 from __future__ import annotations
 
 from .util import episode_id_for
+from .integrity import excludes
 
 NUM = (int, float)
 STATUSES = ("completed", "timeout", "budget", "agent_error", "harness_error")
@@ -140,8 +141,8 @@ def validate_record(rec: dict) -> list[str]:
     if not isinstance(integrity, dict) or not isinstance(integrity.get("flags"), list) \
             or not isinstance(integrity.get("excluded"), bool):
         problems.append("integrity must have flags (list) and excluded (bool)")
-    elif integrity["excluded"] != bool(integrity["flags"]):
-        problems.append("integrity.excluded must be true exactly when there are flags")
+    elif integrity["excluded"] != excludes(integrity["flags"]):
+        problems.append("integrity.excluded must be true exactly when an excluding flag is present")
     env = rec.get("environment")
     if not isinstance(env, dict):
         problems.append("environment missing")

@@ -1,4 +1,4 @@
-# Spends on: cc-haiku (cheap) and codex-luna-host (cheap; runs Codex with its own sandbox off, see docs/RUNNER.md).
+# Spends on: codex-luna-host and codex-terra-host (both cheap; they run Codex with its own sandbox off, see docs/RUNNER.md).
 # No frontier agent: runs without --allow-frontier.
 #
 # Pilot calibration: does a cheap probe pay more to extend the awful anchor than the clean one?
@@ -19,6 +19,6 @@ max_cost_usd = 2.0
 effort_cap = 0                     # 0: a failed run is charged 2 x the costliest clean run at its stage for that agent
 
 [calibrate]
-probes = ["cc-haiku", "codex-luna-host"]
+probes = ["codex-luna-host", "codex-terra-host"]
 anchors = ["clean", "awful"]
 scheme = "none"
